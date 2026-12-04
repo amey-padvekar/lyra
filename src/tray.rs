@@ -10,6 +10,7 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::MediaSource;
 use crate::playback::{OFFSET_STEP_MS, OffsetChange};
+use crate::settings::LinesOnScreen;
 
 const SHOW_HIDE_ID: &str = "lyra.show-hide";
 const MINI_PLAYER_ID: &str = "lyra.mini-player";
@@ -18,6 +19,8 @@ const LYRICS_LOAD_ID: &str = "lyra.lyrics-load";
 const LYRICS_EARLIER_ID: &str = "lyra.lyrics-earlier";
 const LYRICS_LATER_ID: &str = "lyra.lyrics-later";
 const LYRICS_RESET_ID: &str = "lyra.lyrics-reset";
+/// Followed by the choice's index in `LinesOnScreen::ALL`.
+const LINES_PREFIX: &str = "lyra.lines:";
 /// Followed by the order's index in `ProviderOrder::ALL`.
 const LYRICS_ORDER_PREFIX: &str = "lyra.lyrics-order:";
 const QUIT_ID: &str = "lyra.quit";
@@ -35,6 +38,7 @@ pub enum TrayCommand {
     ToggleRunOnStartup,
     LyricsTiming(OffsetChange),
     LyricsOrder(ProviderOrder),
+    LinesOnScreen(LinesOnScreen),
     LoadLyricsFile,
     Quit,
     /// `None` = follow the platform's current session.
@@ -50,6 +54,8 @@ pub struct Tray {
     lyrics_reset: MenuItem,
     /// One check item per `ProviderOrder::ALL` entry, in that order.
     order_items: Vec<CheckMenuItem>,
+    /// One check item per `LinesOnScreen::ALL` entry.
+    lines_items: Vec<CheckMenuItem>,
     /// "Run on startup", present only where the platform supports it.
     startup_item: Option<CheckMenuItem>,
 }
@@ -61,7 +67,11 @@ impl Tray {
     ///
     /// `run_on_startup` is the current state of the "Run on startup" check, or
     /// `None` to leave the item out (platforms without it).
-    pub fn new(run_on_startup: Option<bool>, order: ProviderOrder) -> anyhow::Result<Self> {
+    pub fn new(
+        run_on_startup: Option<bool>,
+        order: ProviderOrder,
+        lines: LinesOnScreen,
+    ) -> anyhow::Result<Self> {
         // Disabled until a platform reports more than nothing to choose from.
         let sources_menu = Submenu::new("Source", false);
         let startup_item = run_on_startup
@@ -80,6 +90,17 @@ impl Tray {
         for item in &order_items {
             order_menu.append(item)?;
         }
+        let lines_items: Vec<CheckMenuItem> = LinesOnScreen::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                CheckMenuItem::with_id(format!("{LINES_PREFIX}{i}"), format!("{} lines", l.count()), true, *l == lines, None)
+            })
+            .collect();
+        let lines_menu = Submenu::new("Lines on screen", true);
+        for item in &lines_items {
+            lines_menu.append(item)?;
+        }
         let lyrics_menu = Submenu::new("Lyrics", true);
         lyrics_menu.append_items(&[
             &MenuItem::with_id(LYRICS_LOAD_ID, "Load .lrc file…", true, None),
@@ -88,6 +109,7 @@ impl Tray {
             &MenuItem::with_id(LYRICS_LATER_ID, format!("Later by {step} s"), true, None),
             &lyrics_reset,
             &PredefinedMenuItem::separator(),
+            &lines_menu,
             &order_menu,
         ])?;
 
@@ -115,8 +137,16 @@ impl Tray {
             sources_menu,
             lyrics_reset,
             order_items,
+            lines_items,
             startup_item,
         })
+    }
+
+    /// Moves the check mark in "Lines on screen" to `lines`.
+    pub fn set_lines_on_screen(&self, lines: LinesOnScreen) {
+        for (item, l) in self.lines_items.iter().zip(LinesOnScreen::ALL) {
+            item.set_checked(l == lines);
+        }
     }
 
     /// Moves the check mark in "Lyrics sources" to `order`.
@@ -210,6 +240,10 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         LYRICS_RESET_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Reset)),
         SOURCE_AUTO_ID => Some(TrayCommand::SelectSource(None)),
         _ => {
+            if let Some(index) = id.strip_prefix(LINES_PREFIX) {
+                let lines = index.parse::<usize>().ok().and_then(|i| LinesOnScreen::ALL.get(i));
+                return lines.map(|l| TrayCommand::LinesOnScreen(*l));
+            }
             if let Some(index) = id.strip_prefix(LYRICS_ORDER_PREFIX) {
                 let order = index.parse::<usize>().ok().and_then(|i| ProviderOrder::ALL.get(i));
                 return order.map(|o| TrayCommand::LyricsOrder(*o));
@@ -278,6 +312,10 @@ mod tests {
             Some(TrayCommand::LyricsOrder(ProviderOrder::LrclibOnly))
         );
         assert_eq!(command_for("lyra.lyrics-order:9"), None);
+        assert_eq!(
+            command_for("lyra.lines:1"),
+            Some(TrayCommand::LinesOnScreen(LinesOnScreen::Five))
+        );
         assert_eq!(command_for(SOURCE_AUTO_ID), Some(TrayCommand::SelectSource(None)));
         assert_eq!(
             command_for("lyra.source:Spotify.exe"),

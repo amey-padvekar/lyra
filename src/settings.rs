@@ -44,6 +44,35 @@ pub struct LyricsSettings {
     pub offsets: BTreeMap<String, i64>,
     /// Which lyrics providers are asked, in what order.
     pub provider_order: ProviderOrder,
+    /// Lyric lines on the card: 3, 5 or 7.
+    pub lines_on_screen: LinesOnScreen,
+}
+
+/// How many lyric lines the card shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinesOnScreen {
+    #[default]
+    Three,
+    Five,
+    Seven,
+}
+
+impl LinesOnScreen {
+    pub const ALL: [LinesOnScreen; 3] = [LinesOnScreen::Three, LinesOnScreen::Five, LinesOnScreen::Seven];
+
+    pub fn count(self) -> i32 {
+        match self {
+            LinesOnScreen::Three => 3,
+            LinesOnScreen::Five => 5,
+            LinesOnScreen::Seven => 7,
+        }
+    }
+
+    /// Lines shown beyond previous and next, on each side.
+    pub fn extra_per_side(self) -> i32 {
+        (self.count() - 3) / 2
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -188,6 +188,11 @@ impl SyncEngine {
             .map_or(&[], |line| line.words.as_slice())
     }
 
+    /// Index into the lyrics of the line `tick` last returned.
+    pub fn active_index(&self) -> Option<usize> {
+        self.active_index
+    }
+
     /// How many of `current_words` have started. Call after `tick`.
     pub fn sung_words(&self) -> usize {
         self.sung_words

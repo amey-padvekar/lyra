@@ -21,11 +21,14 @@ use crate::lyrics::LyricLine;
 use crate::lyrics::user::UserLyrics;
 use crate::media::MediaSource;
 use crate::overlay::{
-    MiniPlayerPresenter, MiniPlayerWindow, OverlayPresenter, OverlayWindow,
+    MiniPlayerPresenter, MiniPlayerWindow, OverlayPresenter, OverlayWindow, grow_overlay_height,
     mini_player_is_visible, set_mini_player_visible,
 };
 use crate::playback::{PlaybackController, TrackId};
 use crate::settings::{Settings, SettingsStore};
+
+/// Room one outer lyric line takes on the card (14 px text plus the gap).
+const EXTRA_LINE_HEIGHT: f32 = 28.0;
 
 /// ~15 fps: smooth enough for the progress bar, cheap enough to idle at.
 const FRAME_INTERVAL: Duration = Duration::from_millis(66);
@@ -145,7 +148,8 @@ pub fn run() {
     });
 
     let mut provider_order = settings.lyrics.provider_order;
-    let system = system::SystemEvents::new(&settings.hotkeys, provider_order);
+    let mut lines_on_screen = settings.lyrics.lines_on_screen;
+    let system = system::SystemEvents::new(&settings.hotkeys, provider_order, lines_on_screen);
     let mut playback = PlaybackController::new();
     playback.set_saved_offsets(settings.lyrics.offsets.clone());
     let mut shown_offset = 0;
@@ -154,6 +158,7 @@ pub fn run() {
         .ok();
     let dialog_open = Rc::new(Cell::new(false));
     let mut presenter = OverlayPresenter::new(weak.clone());
+    presenter.set_extra_lines(lines_on_screen.extra_per_side());
     let mut mini_presenter = MiniPlayerPresenter::new(mini_weak.clone());
     let mut sources: Vec<MediaSource> = Vec::new();
     system.show_sources(&sources, selected_source.as_deref());
@@ -272,6 +277,24 @@ pub fn run() {
                 }
                 Ok(None) => crate::log!("lyrics: {} holds no lyrics, ignored", path.display()),
                 Err(e) => crate::log!("lyrics: could not load {}: {e}", path.display()),
+            }
+        }
+
+        if let Some(lines) = requests.lines_on_screen
+            && lines != lines_on_screen
+        {
+            crate::log!("lyrics: {} lines on screen", lines.count());
+            // Each extra pair of lines needs about one more line height on
+            // each side, so the card grows (or shrinks) to keep them in view.
+            let rows = (lines.extra_per_side() - lines_on_screen.extra_per_side()) as f32;
+            grow_overlay_height(&weak, rows * 2.0 * EXTRA_LINE_HEIGHT);
+            lines_on_screen = lines;
+            presenter.set_extra_lines(lines.extra_per_side());
+            system.show_lines_on_screen(lines);
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.lyrics.lines_on_screen = lines)
+            {
+                crate::log!("could not save lines on screen: {e}");
             }
         }
 

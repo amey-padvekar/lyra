@@ -8,6 +8,7 @@
 //! later) render from the same snapshot without each re-deriving it.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::domain::NowPlaying;
@@ -84,6 +85,13 @@ pub struct PlaybackState {
     pub words: Vec<String>,
     /// How many of `words` have been sung.
     pub sung_words: usize,
+    /// Every line of the song's lyrics, for views that show more than three
+    /// lines or let the user scroll. Shared, not copied, frame to frame;
+    /// `lyrics_generation` changes whenever it is replaced.
+    pub all_lines: Arc<Vec<String>>,
+    pub lyrics_generation: u64,
+    /// Index of `line` in `all_lines`; `None` before the first line.
+    pub line_index: Option<usize>,
     pub next_line: String,
     pub position_ms: u64,
     pub duration_ms: u64,
@@ -156,6 +164,11 @@ impl PlaybackController {
         Some((key, offset))
     }
 
+    fn set_all_lines(&mut self, lines: &[LyricLine]) {
+        self.state.all_lines = Arc::new(lines.iter().map(|line| line.text.clone()).collect());
+        self.state.lyrics_generation += 1;
+    }
+
     fn apply_offset(&mut self, offset_ms: i64) {
         self.state.offset_ms = offset_ms;
         self.engine.set_offset_ms(offset_ms);
@@ -178,6 +191,7 @@ impl PlaybackController {
                 track_id.2
             );
             self.engine.set_lyrics(Vec::new());
+            self.set_all_lines(&[]);
             let saved = self.offsets.get(&offset_key(&np.title, &np.artist)).copied();
             self.apply_offset(saved.unwrap_or(0));
             self.offset_changed_at = None;
@@ -211,6 +225,7 @@ impl PlaybackController {
             Some(current) if same_track(current, track_id) => {
                 crate::log!("lyrics: applying {} lines to engine", lines.len());
                 self.state.lyrics_missing = lines.is_empty();
+                self.set_all_lines(&lines);
                 self.engine.set_lyrics(lines);
                 true
             }
@@ -251,6 +266,7 @@ impl PlaybackController {
             self.state.words = words.iter().map(|w| w.text.clone()).collect();
         }
         self.state.sung_words = self.engine.sung_words();
+        self.state.line_index = self.engine.active_index();
         self.state.next_line.clear();
         self.state.next_line.push_str(self.engine.next_line());
         self.state.previous_line.clear();
@@ -442,6 +458,22 @@ mod tests {
         hub.on_lyrics(&id, Vec::new());
         hub.on_now_playing(np("B", "X", 180_000, 0, now));
         assert!(!hub.state(now).lyrics_missing);
+    }
+
+
+    #[test]
+    fn state_shares_all_lines_and_the_current_index() {
+        let now = Instant::now();
+        let mut hub = PlaybackController::new();
+        let id = hub.on_now_playing(np("A", "X", 180_000, 12_000, now)).unwrap();
+        let before = hub.state(now).lyrics_generation;
+        hub.on_lyrics(&id, lines());
+        let state = hub.state(now);
+        assert_ne!(state.lyrics_generation, before);
+        assert_eq!(state.all_lines.as_slice(), ["one", "two", "three"]);
+        assert_eq!(state.line_index, Some(1));
+        let generation = state.lyrics_generation;
+        assert_eq!(hub.state(now).lyrics_generation, generation);
     }
 
 }

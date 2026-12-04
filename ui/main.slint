@@ -84,7 +84,7 @@ component PillButton inherits Rectangle {
     callback clicked();
 
     height: 36px;
-    min-width: label.preferred-width + 32px;
+    width: label.preferred-width + 32px;
     border-radius: self.height / 2;
     background: primary
         ? (touch.has-hover ? Theme.accent.brighter(0.12) : Theme.accent)
@@ -246,6 +246,8 @@ component LyricRow inherits Text {
     // Karaoke: as current, draw the whole line dimmed and bold, under the
     // overlay that paints the sung words white.
     in property <bool> karaoke;
+    // Faded out while the user scrolls back through the song.
+    in property <bool> hidden;
     in property <length> current-y;
     in property <length> previous-y;
     in property <length> next-y;
@@ -258,10 +260,27 @@ component LyricRow inherits Text {
     // 62% and 50% white: both still clear 4.5:1 on the card.
     color: role == 0 ? (karaoke ? LyricStyle.unsung : #ffffff) : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
     y: role == 0 ? current-y : (role == 1 ? next-y : (role == 2 ? next-y + LyricStyle.drift : (role == 3 ? previous-y : previous-y - LyricStyle.drift)));
-    opacity: role == 2 || role == 4 ? 0.0 : 1.0;
+    opacity: hidden || role == 2 || role == 4 ? 0.0 : 1.0;
 
     animate color, font-size, y, opacity {
         duration: instant ? 0ms : 280ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+}
+
+// The extra lines of the 5- and 7-line layouts, beyond previous and next:
+// one line each, smaller and fainter the further out they are.
+component OuterLine inherits Text {
+    in property <bool> shown;
+    in property <color> tint;
+    width: 100%;
+    font-size: 14px;
+    horizontal-alignment: center;
+    overflow: elide;
+    color: tint;
+    opacity: shown ? 1.0 : 0.0;
+    animate opacity, y {
+        duration: 280ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
 }
@@ -351,9 +370,21 @@ export component MainWindow inherits Window {
     in property <bool> line-0-instant;
     in property <bool> line-1-instant;
     in property <bool> line-2-instant;
-    // The settled current and previous lines, for the sizing probes.
+    // The settled current, previous and next lines, for the sizing probes.
     in property <string> current-text;
     in property <string> previous-text;
+    in property <string> next-text;
+    // Lines beyond previous and next on each side: 0, 1 or 2 for the 3-, 5-
+    // and 7-line layouts, with their texts.
+    in property <int> extra-lines;
+    in property <string> previous-2-text;
+    in property <string> previous-3-text;
+    in property <string> next-2-text;
+    in property <string> next-3-text;
+    // The whole song, for scrolling back, and which line is playing (-1 =
+    // none yet).
+    in property <[string]> all-lines;
+    in property <int> current-index: -1;
     // Shown in place of the lyric stack, e.g. for unsynced lyrics.
     in property <string> lyrics-notice;
     // Offer ways to supply lyrics under the notice.
@@ -385,6 +416,28 @@ export component MainWindow inherits Window {
     // Transport shows on hover, and stays while paused so resuming never
     // means hunting for the controls.
     property <bool> controls-visible: drag-area.has-hover || (!root.is-playing && root.track-title != "");
+    // Scrolling back through the whole song instead of following it.
+    property <bool> browsing;
+    // Height of one line in the scroll-back list.
+    property <length> browse-row: 30px;
+
+    // Back to following the song after this long without scrolling.
+    browse-timer := Timer {
+        interval: 5s;
+        running: false;
+        triggered => {
+            root.stop-browsing();
+        }
+    }
+    // Wrappers, because elements created by `if` can't reach the timer
+    // directly (a Slint code-generation limit).
+    function keep-browsing() {
+        browse-timer.restart();
+    }
+    function stop-browsing() {
+        root.browsing = false;
+        browse-timer.stop();
+    }
 
     // The card is a child of the drag area, not a sibling: a parent TouchArea
     // keeps `has-hover` while the pointer is over its children (the buttons),
@@ -393,6 +446,16 @@ export component MainWindow inherits Window {
     // `mouse-cursor: default` prevents the OS spinning-wait cursor that appears
     // when a window captures events but its cursor style is unspecified.
     drag-area := TouchArea {
+        // Scrolling over the card starts scrolling back through the song;
+        // from then on the list itself takes the scrolling.
+        scroll-event(event) => {
+            if (!root.browsing && root.all-lines.length > 1 && root.lyrics-notice == "") {
+                root.browsing = true;
+                browse-timer.start();
+                return accept;
+            }
+            reject
+        }
         mouse-cursor: default;
         moved => {
             if (drag-area.pressed) {
@@ -509,6 +572,14 @@ export component MainWindow inherits Window {
                         y: 0;
                         opacity: 0;
                     }
+                    next-probe := Text {
+                        text: next-text;
+                        font-size: LyricStyle.next-size;
+                        wrap: word-wrap;
+                        width: 100%;
+                        y: 0;
+                        opacity: 0;
+                    }
 
                     // The current line sits centred; the others hang off it.
                     property <length> current-y: (self.height - current-probe.height) / 2;
@@ -546,6 +617,7 @@ export component MainWindow inherits Window {
                         role: line-0-role;
                         instant: line-0-instant;
                         karaoke: root.karaoke;
+                        hidden: root.browsing;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
@@ -555,6 +627,7 @@ export component MainWindow inherits Window {
                         role: line-1-role;
                         instant: line-1-instant;
                         karaoke: root.karaoke;
+                        hidden: root.browsing;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
@@ -564,6 +637,7 @@ export component MainWindow inherits Window {
                         role: line-2-role;
                         instant: line-2-instant;
                         karaoke: root.karaoke;
+                        hidden: root.browsing;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
@@ -572,7 +646,7 @@ export component MainWindow inherits Window {
                     // Karaoke overlay. Takes its position and size from
                     // whichever row is current, so it rides along while that
                     // row is still moving up and growing into place.
-                    if karaoke: StyledText {
+                    if karaoke && !browsing: StyledText {
                         x: 0;
                         width: parent.width;
                         y: line-0-role == 0 ? row-0.y : (line-1-role == 0 ? row-1.y : row-2.y);
@@ -583,6 +657,74 @@ export component MainWindow inherits Window {
                         // all. Every word sets its colour anyway.
                         default-color: #ffffff01;
                         horizontal-alignment: center;
+                    }
+
+                    // 5- and 7-line layouts: further lines hang off previous
+                    // and next.
+                    previous-2 := OuterLine {
+                        text: previous-2-text;
+                        shown: extra-lines >= 1 && !browsing;
+                        tint: #ffffff5c;
+                        y: lyrics.previous-y - LyricStyle.gap - self.height;
+                    }
+                    OuterLine {
+                        text: previous-3-text;
+                        shown: extra-lines >= 2 && !browsing;
+                        tint: #ffffff38;
+                        y: previous-2.y - LyricStyle.gap - self.height;
+                    }
+                    next-2 := OuterLine {
+                        text: next-2-text;
+                        shown: extra-lines >= 1 && !browsing;
+                        tint: #ffffff66;
+                        y: lyrics.next-y + next-probe.height + LyricStyle.gap;
+                    }
+                    OuterLine {
+                        text: next-3-text;
+                        shown: extra-lines >= 2 && !browsing;
+                        tint: #ffffff3d;
+                        y: next-2.y + next-2.height + LyricStyle.gap;
+                    }
+
+                    // Scrolling back: the whole song as an even list, the
+                    // playing line picked out, starting centred on it.
+                    if browsing: Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        viewport-width: self.width;
+                        viewport-height: all-lines.length * browse-row;
+                        init => {
+                            if (current-index >= 0) {
+                                self.viewport-y = clamp(self.height / 2 - (current-index + 0.5) * browse-row, min(0px, self.height - self.viewport-height), 0px);
+                            }
+                        }
+                        flicked => {
+                            root.keep-browsing();
+                        }
+
+                        for line[i] in all-lines: Text {
+                            x: 0;
+                            y: i * browse-row;
+                            width: parent.width;
+                            height: browse-row;
+                            text: line;
+                            font-size: 15px;
+                            font-weight: i == current-index ? 650 : 400;
+                            color: i == current-index ? #ffffff : #ffffff9e;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    if browsing: PillButton {
+                        text: "Back to now";
+                        primary: true;
+                        x: (parent.width - self.width) / 2;
+                        y: parent.height - self.height - 6px;
+                        clicked => {
+                            root.stop-browsing();
+                        }
                     }
                 }
 
@@ -738,8 +880,11 @@ export component MiniPlayer inherits Window {
             }
             root.volume-shown = true;
             // Restart the countdown so steady scrolling keeps the level up.
-            volume-timer.running = false;
-            volume-timer.running = true;
+            if (volume-timer.running) {
+                volume-timer.restart();
+            } else {
+                volume-timer.start();
+            }
             accept
         }
 

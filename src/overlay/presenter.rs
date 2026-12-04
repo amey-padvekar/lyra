@@ -5,6 +5,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use slint::{ModelRc, SharedString, VecModel};
+
 use super::MainWindow;
 use crate::playback::PlaybackState;
 
@@ -28,6 +30,8 @@ pub struct OverlayPresenter {
     weak: slint::Weak<MainWindow>,
     /// The lyrics notice on screen, if any.
     notice: &'static str,
+    /// Whether the scroll-back list holds the song (not while a notice shows).
+    shown_listable: bool,
     /// What the card currently shows; starts equal to the Slint defaults so
     /// only real changes get written.
     shown: PlaybackState,
@@ -51,6 +55,7 @@ impl OverlayPresenter {
         Self {
             weak,
             notice: "",
+            shown_listable: true,
             shown: PlaybackState::default(),
             last_line: None,
             last_next_line: None,
@@ -59,6 +64,13 @@ impl OverlayPresenter {
             current_slot: 1,
             generation: Rc::new(Cell::new(0)),
             next_in_place: Rc::new(Cell::new(true)),
+        }
+    }
+
+    /// Lines beyond previous and next on each side: 0, 1 or 2.
+    pub fn set_extra_lines(&self, extra: i32) {
+        if let Some(ui) = self.weak.upgrade() {
+            ui.set_extra_lines(extra);
         }
     }
 
@@ -99,6 +111,38 @@ impl OverlayPresenter {
         }
 
         self.render_lyrics(&ui, &state.previous_line, &state.line, &state.next_line);
+
+        // Unsynced lyrics are one line of the whole song: nothing to list.
+        let listable = notice.is_empty();
+        if self.shown.lyrics_generation != state.lyrics_generation || self.shown_listable != listable {
+            let lines: Vec<SharedString> = if listable {
+                state.all_lines.iter().map(SharedString::from).collect()
+            } else {
+                Vec::new()
+            };
+            ui.set_all_lines(ModelRc::new(VecModel::from(lines)));
+            self.shown_listable = listable;
+        }
+        if self.shown.line_index != state.line_index
+            || self.shown.lyrics_generation != state.lyrics_generation
+        {
+            ui.set_current_index(state.line_index.map_or(-1, |i| i as i32));
+            let at = |offset: isize| -> SharedString {
+                state
+                    .line_index
+                    .and_then(|i| i.checked_add_signed(offset))
+                    .and_then(|i| state.all_lines.get(i))
+                    .filter(|_| listable)
+                    .map(SharedString::from)
+                    .unwrap_or_default()
+            };
+            // Before the first line, "next" is line 0, so the lines after it
+            // are lines 1 and 2.
+            ui.set_previous_2_text(at(-2));
+            ui.set_previous_3_text(at(-3));
+            ui.set_next_2_text(if state.line_index.is_some() { at(2) } else { first_lines(state, 1) });
+            ui.set_next_3_text(if state.line_index.is_some() { at(3) } else { first_lines(state, 2) });
+        }
 
         if self.shown.words != state.words || self.shown.sung_words != state.sung_words {
             ui.set_karaoke(!state.words.is_empty());
@@ -147,6 +191,7 @@ impl OverlayPresenter {
 
         ui.set_current_text(line.into());
         ui.set_previous_text(previous.into());
+        ui.set_next_text(next.into());
         if advanced_by_one {
             self.advance(ui, next);
         } else {
@@ -254,6 +299,11 @@ fn set_instant(ui: &MainWindow, slot: usize, instant: bool) {
         1 => ui.set_line_1_instant(instant),
         _ => ui.set_line_2_instant(instant),
     }
+}
+
+/// Line `index` of the song, for the outer rows before the first line.
+fn first_lines(state: &PlaybackState, index: usize) -> SharedString {
+    state.all_lines.get(index).map(SharedString::from).unwrap_or_default()
 }
 
 /// The karaoke overlay for the current line: sung words white, the rest

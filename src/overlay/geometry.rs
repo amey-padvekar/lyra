@@ -33,6 +33,12 @@ pub fn drag_by(window: &slint::Window, dx: f32, dy: f32) {
     window.set_position(slint::LogicalPosition::new(current.x + dx, current.y + dy));
 }
 
+/// Changes the window's height by `dy` logical pixels, keeping its width.
+pub fn grow_height(window: &slint::Window, dy: f32) {
+    let size = slint::LogicalSize::from_physical(window.size(), window.scale_factor());
+    window.set_size(slint::LogicalSize::new(size.width, (size.height + dy).max(1.0)));
+}
+
 /// Starts persisting `component`'s position and size into `slot`. Done by
 /// sampling rather than from the drag handler, so resizing is covered too.
 /// The returned timer must be kept alive — a dropped `Timer` stops firing.

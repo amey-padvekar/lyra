@@ -6,7 +6,7 @@ use crate::hotkey::{HotkeyAction, HotkeyManager};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::{MediaCommand, MediaSource};
 use crate::playback::OffsetChange;
-use crate::settings::HotkeySettings;
+use crate::settings::{HotkeySettings, LinesOnScreen};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use crate::tray::{Tray, TrayCommand};
 
@@ -30,6 +30,8 @@ pub struct SystemRequests {
     pub lyrics_order: Option<ProviderOrder>,
     /// "Load .lrc file…" was picked from the tray.
     pub load_lyrics_file: bool,
+    /// A line count picked from the tray.
+    pub lines_on_screen: Option<LinesOnScreen>,
 }
 
 /// Must be created on the UI event loop's thread, and kept alive for the
@@ -41,7 +43,7 @@ pub struct SystemEvents {
 }
 
 impl SystemEvents {
-    pub fn new(hotkey_settings: &HotkeySettings, order: ProviderOrder) -> Self {
+    pub fn new(hotkey_settings: &HotkeySettings, order: ProviderOrder, lines: LinesOnScreen) -> Self {
         let hotkeys = match HotkeyManager::new(hotkey_settings) {
             Ok(hotkeys) => Some(hotkeys),
             Err(e) => {
@@ -51,7 +53,7 @@ impl SystemEvents {
         };
         Self {
             hotkeys,
-            tray: create_tray(order),
+            tray: create_tray(order, lines),
         }
     }
 
@@ -69,6 +71,16 @@ impl SystemEvents {
             }
         }
         requests
+    }
+
+    /// Moves the tray's "Lines on screen" check to `lines`.
+    pub fn show_lines_on_screen(&self, lines: LinesOnScreen) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_lines_on_screen(lines);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = lines;
     }
 
     /// Moves the tray's "Lyrics sources" check to `order`.
@@ -98,10 +110,10 @@ impl SystemEvents {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-fn create_tray(order: ProviderOrder) -> Option<TrayHandle> {
+fn create_tray(order: ProviderOrder, lines: LinesOnScreen) -> Option<TrayHandle> {
     // This is the only way to quit, so failing to create it is worth shouting
     // about.
-    match Tray::new(run_on_startup(), order) {
+    match Tray::new(run_on_startup(), order, lines) {
         Ok(tray) => Some(tray),
         Err(e) => {
             crate::log!("could not create tray icon — no way to quit from the UI: {e}");
@@ -111,7 +123,7 @@ fn create_tray(order: ProviderOrder) -> Option<TrayHandle> {
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-fn create_tray(_order: ProviderOrder) -> Option<TrayHandle> {
+fn create_tray(_order: ProviderOrder, _lines: LinesOnScreen) -> Option<TrayHandle> {
     None
 }
 
@@ -168,6 +180,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             TrayCommand::LyricsTiming(change) => requests.lyrics_timing.push(change),
             TrayCommand::LyricsOrder(order) => requests.lyrics_order = Some(order),
             TrayCommand::LoadLyricsFile => requests.load_lyrics_file = true,
+            TrayCommand::LinesOnScreen(lines) => requests.lines_on_screen = Some(lines),
         }
     }
     requests
