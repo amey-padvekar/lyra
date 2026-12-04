@@ -1,5 +1,10 @@
-use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use std::str::FromStr;
+
+use anyhow::Context;
+use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+
+use crate::settings::DEFAULT_TOGGLE_HOTKEY;
 
 /// Must be constructed on the same thread that runs the UI event loop, and
 /// kept alive for the app's lifetime: `GlobalHotKeyManager` creates a hidden
@@ -12,9 +17,12 @@ pub struct HotkeyManager {
 }
 
 impl HotkeyManager {
-    pub fn new() -> anyhow::Result<Self> {
+    /// `toggle` is an accelerator string such as `"Ctrl+Shift+L"` (see
+    /// `global-hotkey`'s `HotKey::from_str`). An unparseable binding falls back
+    /// to the default rather than leaving the user with no toggle at all.
+    pub fn new(toggle: &str) -> anyhow::Result<Self> {
         let manager = GlobalHotKeyManager::new()?;
-        let toggle = HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyL);
+        let toggle = parse_or_default(toggle)?;
         manager.register(toggle)?;
 
         Ok(Self {
@@ -33,5 +41,37 @@ impl HotkeyManager {
             }
         }
         toggled
+    }
+}
+
+fn parse_or_default(accelerator: &str) -> anyhow::Result<HotKey> {
+    match HotKey::from_str(accelerator) {
+        Ok(hotkey) => Ok(hotkey),
+        Err(e) => {
+            crate::log!(
+                "invalid hotkey {accelerator:?} ({e}), falling back to {DEFAULT_TOGGLE_HOTKEY}"
+            );
+            HotKey::from_str(DEFAULT_TOGGLE_HOTKEY)
+                .context("default toggle hotkey failed to parse")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use global_hotkey::hotkey::{Code, Modifiers};
+
+    use super::*;
+
+    #[test]
+    fn default_matches_previous_hardcoded_binding() {
+        let expected = HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyL);
+        assert_eq!(parse_or_default(DEFAULT_TOGGLE_HOTKEY).unwrap(), expected);
+    }
+
+    #[test]
+    fn invalid_binding_falls_back_to_default() {
+        let expected = HotKey::from_str(DEFAULT_TOGGLE_HOTKEY).unwrap();
+        assert_eq!(parse_or_default("Ctrl+Nonsense").unwrap(), expected);
     }
 }

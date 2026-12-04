@@ -27,6 +27,8 @@ pub trait MediaReader: Send {
     fn execute(&mut self, command: MediaCommand) -> anyhow::Result<()>;
 }
 
+#[cfg(target_os = "linux")]
+pub use linux::MprisReader as PlatformReader;
 #[cfg(target_os = "macos")]
 pub use macos::HybridReader as PlatformReader;
 #[cfg(target_os = "windows")]

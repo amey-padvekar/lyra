@@ -15,6 +15,7 @@ use crate::media::{MediaCommand, MediaReader};
 /// `Send`/`Sync` impl for the generated interface wrapper types), so nothing from
 /// a `poll()` call may be stored on `self` across calls — every handle is
 /// requested fresh and dropped before returning.
+#[derive(Default)]
 pub struct GsmtcReader;
 
 impl GsmtcReader {

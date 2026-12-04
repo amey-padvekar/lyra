@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 
@@ -13,6 +13,10 @@ impl AppCache {
         let dir = dirs.cache_dir().to_path_buf();
         std::fs::create_dir_all(&dir)?;
         Ok(Self { dir })
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     pub fn path_for(&self, key: &str) -> PathBuf {

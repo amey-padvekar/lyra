@@ -1,0 +1,212 @@
+//! User settings, persisted as JSON in the platform config directory.
+//!
+//! One file for everything the user (or the app on their behalf) chooses, as
+//! opposed to `cache/`, which only holds data that is safe to throw away.
+//! Later phases add their options here — display modes, fonts, preferred media
+//! source — so every field must default sensibly when missing: an older
+//! settings file has to keep loading after an upgrade.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::Context;
+use serde::{Deserialize, Serialize};
+
+use crate::cache::AppCache;
+
+const SETTINGS_FILE: &str = "settings.json";
+/// Where window geometry lived before settings existed. Read once to migrate,
+/// never written again.
+const LEGACY_GEOMETRY_KEY: &str = "window_geometry.json";
+
+pub const DEFAULT_TOGGLE_HOTKEY: &str = "Ctrl+Shift+L";
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Window position and size; `None` until the user first moves or
+    /// resizes the overlay.
+    pub window: Option<WindowGeometry>,
+    pub hotkeys: HotkeySettings,
+}
+
+/// Stored in *logical* pixels, not physical. Slint reports geometry in
+/// physical pixels but `set_size` reinterprets what it's given, so a
+/// physical-in/physical-out round-trip multiplies by the scale factor on every
+/// restart — at 125% scaling the window grew 396x260 -> 495x325 -> ... each
+/// launch. Logical units are also the right thing to persist anyway: they keep
+/// the card the same apparent size if it moves to a monitor with different DPI.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowGeometry {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl WindowGeometry {
+    /// A zero/negative or non-finite dimension would leave the window
+    /// unrecoverable by dragging alone.
+    pub fn is_sane(&self) -> bool {
+        [self.x, self.y, self.width, self.height]
+            .iter()
+            .all(|v| v.is_finite())
+            && self.width > 0.0
+            && self.height > 0.0
+    }
+}
+
+/// Accelerators use `global-hotkey`'s string syntax, e.g. `"Ctrl+Shift+L"`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeySettings {
+    pub toggle_overlay: String,
+}
+
+impl Default for HotkeySettings {
+    fn default() -> Self {
+        Self {
+            toggle_overlay: DEFAULT_TOGGLE_HOTKEY.to_string(),
+        }
+    }
+}
+
+/// Owns the settings file location. Cheap to construct; every `load`/`update`
+/// goes to disk, which is fine for how rarely settings change.
+pub struct SettingsStore {
+    path: PathBuf,
+    legacy_geometry_path: Option<PathBuf>,
+}
+
+impl SettingsStore {
+    pub fn new() -> anyhow::Result<Self> {
+        let dirs = directories::ProjectDirs::from("dev", "lyra", "lyra")
+            .context("could not determine a config directory for this platform")?;
+        let dir = dirs.config_dir();
+        std::fs::create_dir_all(dir)?;
+        let legacy_geometry_path = AppCache::new()
+            .ok()
+            .map(|cache| cache.path_for(LEGACY_GEOMETRY_KEY));
+        Ok(Self {
+            path: dir.join(SETTINGS_FILE),
+            legacy_geometry_path,
+        })
+    }
+
+    /// For tests: a store rooted in an arbitrary directory.
+    pub fn in_dir(dir: &Path) -> Self {
+        Self {
+            path: dir.join(SETTINGS_FILE),
+            legacy_geometry_path: Some(dir.join(LEGACY_GEOMETRY_KEY)),
+        }
+    }
+
+    /// Never fails: a missing or corrupt file yields defaults (plus any legacy
+    /// geometry), because a bad settings file must not stop the app starting.
+    pub fn load(&self) -> Settings {
+        let mut settings = match std::fs::read_to_string(&self.path) {
+            Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|e| {
+                crate::log!("settings file is unreadable, using defaults: {e}");
+                Settings::default()
+            }),
+            Err(_) => Settings::default(),
+        };
+
+        if settings.window.is_none() {
+            settings.window = self.legacy_geometry();
+        }
+        settings.window = settings.window.filter(WindowGeometry::is_sane);
+        settings
+    }
+
+    /// Read-modify-write. Writes to a temporary file first and renames it into
+    /// place, so a crash mid-write can't leave a truncated settings file.
+    pub fn update(&self, change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
+        let mut settings = self.load();
+        change(&mut settings);
+        let raw = serde_json::to_string_pretty(&settings)?;
+        let tmp = self.path.with_extension("json.tmp");
+        std::fs::write(&tmp, raw)?;
+        std::fs::rename(&tmp, &self.path)?;
+        Ok(())
+    }
+
+    fn legacy_geometry(&self) -> Option<WindowGeometry> {
+        let raw = std::fs::read_to_string(self.legacy_geometry_path.as_ref()?).ok()?;
+        serde_json::from_str(&raw).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lyra-settings-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn missing_file_yields_defaults() {
+        let store = SettingsStore::in_dir(&temp_dir("missing"));
+        assert_eq!(store.load(), Settings::default());
+    }
+
+    #[test]
+    fn update_round_trips() {
+        let store = SettingsStore::in_dir(&temp_dir("roundtrip"));
+        let geometry = WindowGeometry { x: 10.0, y: 20.0, width: 400.0, height: 260.0 };
+        store
+            .update(|s| {
+                s.window = Some(geometry);
+                s.hotkeys.toggle_overlay = "Alt+L".into();
+            })
+            .unwrap();
+
+        let loaded = store.load();
+        assert_eq!(loaded.window, Some(geometry));
+        assert_eq!(loaded.hotkeys.toggle_overlay, "Alt+L");
+    }
+
+    #[test]
+    fn partial_file_fills_in_defaults() {
+        let dir = temp_dir("partial");
+        std::fs::write(dir.join(SETTINGS_FILE), "{}").unwrap();
+        let loaded = SettingsStore::in_dir(&dir).load();
+        assert_eq!(loaded.hotkeys.toggle_overlay, DEFAULT_TOGGLE_HOTKEY);
+    }
+
+    #[test]
+    fn corrupt_file_yields_defaults() {
+        let dir = temp_dir("corrupt");
+        std::fs::write(dir.join(SETTINGS_FILE), "not json").unwrap();
+        assert_eq!(SettingsStore::in_dir(&dir).load(), Settings::default());
+    }
+
+    #[test]
+    fn migrates_legacy_geometry() {
+        let dir = temp_dir("legacy");
+        std::fs::write(
+            dir.join(LEGACY_GEOMETRY_KEY),
+            r#"{"x":5.0,"y":6.0,"width":300.0,"height":200.0}"#,
+        )
+        .unwrap();
+        let loaded = SettingsStore::in_dir(&dir).load();
+        assert_eq!(
+            loaded.window,
+            Some(WindowGeometry { x: 5.0, y: 6.0, width: 300.0, height: 200.0 })
+        );
+    }
+
+    #[test]
+    fn rejects_insane_geometry() {
+        let store = SettingsStore::in_dir(&temp_dir("insane"));
+        store
+            .update(|s| {
+                s.window = Some(WindowGeometry { x: 0.0, y: 0.0, width: 0.0, height: 100.0 })
+            })
+            .unwrap();
+        assert_eq!(store.load().window, None);
+    }
+}
