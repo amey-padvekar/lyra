@@ -22,17 +22,18 @@ summarised at the end of this section.
 | Play/pause, next, previous, seek | ✅ Done | `MediaCommand` + `can_*` flags in `src/domain.rs` |
 | Multiple sessions + source selection | ✅ Done | `MediaReader::sources` / `set_preferred_source` on all three backends; the choice is saved in `settings.media.preferred_source`. On macOS the sources are the system session's app plus every scriptable player with a track (Music, Spotify, TV, VLC, Firefox YouTube Music), keyed by bundle id. A preferred app that isn't the system session can only be followed if it's one of those scriptable players. |
 | Volume control | ✅ Linux + macOS | `MediaCommand::AdjustVolume`: MPRIS in `linux.rs`; on macOS, AppleScript `sound volume` for Music, Spotify and TV (`media-control` has none). GSMTC has no volume API. The mini-player changes it by scrolling over the card (no buttons), and the lyric line shows the level for a moment. The media worker merges queued steps so a fast scroll doesn't lag. |
-| Lyrics: LRCLIB → lyrics.ovh fallback | ✅ Done | `src/lyrics/fetcher.rs` |
-| Local lyrics cache | ✅ Done | `src/lyrics/cache.rs`: FNV-1a keys and versioned entries (`SCHEMA_VERSION` = 1, `lyrics-v1-*.json`) |
+| Lyrics providers | ✅ Done, configurable | `src/lyrics/fetcher.rs`: `LyricsProvider` trait (LRCLIB, lyrics.ovh), order picked in the tray and saved in `settings.lyrics.provider_order` |
+| Local lyrics cache | ✅ Done | `src/lyrics/cache.rs`: FNV-1a keys and versioned entries (`SCHEMA_VERSION` = 2, `lyrics-v2-*.json`; v2 added word timings) |
 | Synced overlay, drag/resize, remembered position | ✅ Done | `src/overlay/`, `ui/main.slint` |
 | Playback-state hub | ✅ Done | `src/playback.rs` (`PlaybackController` → `PlaybackState`); `app.rs` is wiring only |
 | Persistent settings | ✅ Done | `src/settings.rs` (`SettingsStore`: atomic JSON, `#[serde(default)]` on every field) |
 | Global hotkeys, tray | ✅ Done, configurable | `src/hotkey/mod.rs`: overlay/mini-player toggles, transport and volume, all read from settings. Invalid bindings are skipped. |
 | Mini-player | ✅ Done | `src/overlay/mini.rs`, `MiniPlayer` in `ui/main.slint`. It has its own saved geometry and shows a letter tile in place of artwork. |
 | CI | ✅ Done | `.github/workflows/ci.yml`: clippy `-D warnings` + tests on Windows, macOS, Linux |
-| Previous / current / next lines | ✅ Done (fixed at 3) | Vega redesign: `SyncEngine::previous_line`, three-row rotation in `overlay/presenter.rs`. Configurable line count and manual scroll are still Phase 2. |
+| Previous / current / next lines | ✅ Done, 3/5/7 | Vega redesign: three-row rotation in `overlay/presenter.rs`, plus outer lines for 5 and 7 (tray, `settings.lyrics.lines_on_screen`). Scrolling over the card lists the whole song. |
 | Logging | 🟡 Unchanged | Still `src/logging.rs`. Switching to `tracing` is an open decision (see below). |
-| Artwork, modes, themes, notifications, history, visualizer, word sync, translation, AI, plugins | ❌ Not started | Phases 2–5 |
+| Word sync (karaoke), timing offset, .lrc import, lyrics search | ✅ Done | Phase 2, below |
+| Artwork, modes, themes, notifications, history, visualizer, translation, AI, plugins | ❌ Not started | Phases 3–5 |
 
 ### Outstanding
 
@@ -172,6 +173,31 @@ players running, switching the source works and is remembered after restart.
 ---
 
 ## Phase 2 — Advanced Lyrics Experience
+
+**Status: 🟡 done except translation** (branch `phase-2-lyrics`). The gate
+passes: `enhanced_lrc_reports_the_active_word` (engine tests) checks the
+active word at chosen timestamps, offsets are saved per song in
+`settings.lyrics.offsets`, and the provider order is picked in the tray.
+Designs: `design/redesign/P2-Overlay.dc.html` and `P2-Search.dc.html`.
+
+What was built:
+- **Karaoke:** `LyricLine.words` from enhanced LRC; `SyncEngine` counts sung
+  words; the card paints sung words over the dimmed current line with a
+  `StyledText` overlay. Its default colour must not be fully transparent:
+  Slint then skips drawing the item, spans included.
+- **Timing offset:** tray (Lyrics > Earlier / Later / Reset) and optional
+  hotkeys `lyrics_earlier` / `lyrics_later`; a short notice shows the change.
+- **Providers:** ordered `LyricsProvider` list (LRCLIB first, lyrics.ovh
+  first, LRCLIB only); changing it refetches the playing song.
+- **Missing / unsynced lyrics:** the card shows a notice with "Search lyrics"
+  and "Load .lrc file". User lyrics (`user-lyrics/` in the config dir) beat
+  the cache and the providers.
+- **Search:** a "Find lyrics" window ranks every provider's results (word
+  sync, synced, text only, then length match) with a preview.
+- **Lines on screen:** 3, 5 or 7; scrolling over the card lists the whole
+  song with "Back to now", which returns on its own after 5 s.
+
+Left: translation / romanization (likely Phase 4, with the AI provider).
 
 **Scope**
 
