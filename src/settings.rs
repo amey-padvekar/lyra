@@ -119,6 +119,16 @@ impl Default for HotkeySettings {
     }
 }
 
+/// The platform config directory (created if missing): settings and
+/// user-chosen lyrics live here.
+pub fn config_dir() -> anyhow::Result<PathBuf> {
+    let dirs = directories::ProjectDirs::from("dev", "lyra", "lyra")
+        .context("could not determine a config directory for this platform")?;
+    let dir = dirs.config_dir();
+    std::fs::create_dir_all(dir)?;
+    Ok(dir.to_path_buf())
+}
+
 /// Owns the settings file location. Cheap to construct; every `load`/`update`
 /// goes to disk, which is fine for how rarely settings change.
 pub struct SettingsStore {
@@ -128,10 +138,8 @@ pub struct SettingsStore {
 
 impl SettingsStore {
     pub fn new() -> anyhow::Result<Self> {
-        let dirs = directories::ProjectDirs::from("dev", "lyra", "lyra")
-            .context("could not determine a config directory for this platform")?;
-        let dir = dirs.config_dir();
-        std::fs::create_dir_all(dir)?;
+        let dir = config_dir()?;
+        let dir = dir.as_path();
         let legacy_geometry_path = AppCache::new()
             .ok()
             .map(|cache| cache.path_for(LEGACY_GEOMETRY_KEY));

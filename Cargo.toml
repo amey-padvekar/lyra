@@ -16,6 +16,10 @@ serde_json = "1"
 slint = "1"
 thiserror = "1"
 ureq = { version = "2", features = ["json"] }
+# Native "open file" dialog for loading .lrc files. GTK 3 on Linux (already
+# required by tray-icon there) instead of the default xdg-portal backend,
+# which would pull in an async runtime.
+rfd = { version = "0.15", default-features = false, features = ["gtk3"] }
 
 [target.'cfg(unix)'.dependencies]
 signal-hook = "0.3"

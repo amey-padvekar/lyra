@@ -28,6 +28,8 @@ pub struct SystemRequests {
     pub lyrics_timing: Vec<OffsetChange>,
     /// A lyrics provider order picked from the tray.
     pub lyrics_order: Option<ProviderOrder>,
+    /// "Load .lrc file…" was picked from the tray.
+    pub load_lyrics_file: bool,
 }
 
 /// Must be created on the UI event loop's thread, and kept alive for the
@@ -165,6 +167,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             TrayCommand::SelectSource(id) => requests.select_source = Some(id),
             TrayCommand::LyricsTiming(change) => requests.lyrics_timing.push(change),
             TrayCommand::LyricsOrder(order) => requests.lyrics_order = Some(order),
+            TrayCommand::LoadLyricsFile => requests.load_lyrics_file = true,
         }
     }
     requests

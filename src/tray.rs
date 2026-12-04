@@ -14,6 +14,7 @@ use crate::playback::{OFFSET_STEP_MS, OffsetChange};
 const SHOW_HIDE_ID: &str = "lyra.show-hide";
 const MINI_PLAYER_ID: &str = "lyra.mini-player";
 const STARTUP_ID: &str = "lyra.startup";
+const LYRICS_LOAD_ID: &str = "lyra.lyrics-load";
 const LYRICS_EARLIER_ID: &str = "lyra.lyrics-earlier";
 const LYRICS_LATER_ID: &str = "lyra.lyrics-later";
 const LYRICS_RESET_ID: &str = "lyra.lyrics-reset";
@@ -34,6 +35,7 @@ pub enum TrayCommand {
     ToggleRunOnStartup,
     LyricsTiming(OffsetChange),
     LyricsOrder(ProviderOrder),
+    LoadLyricsFile,
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -80,6 +82,8 @@ impl Tray {
         }
         let lyrics_menu = Submenu::new("Lyrics", true);
         lyrics_menu.append_items(&[
+            &MenuItem::with_id(LYRICS_LOAD_ID, "Load .lrc file…", true, None),
+            &PredefinedMenuItem::separator(),
             &MenuItem::with_id(LYRICS_EARLIER_ID, format!("Earlier by {step} s"), true, None),
             &MenuItem::with_id(LYRICS_LATER_ID, format!("Later by {step} s"), true, None),
             &lyrics_reset,
@@ -200,6 +204,7 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         SHOW_HIDE_ID => Some(TrayCommand::ToggleVisibility),
         MINI_PLAYER_ID => Some(TrayCommand::ToggleMiniPlayer),
         STARTUP_ID => Some(TrayCommand::ToggleRunOnStartup),
+        LYRICS_LOAD_ID => Some(TrayCommand::LoadLyricsFile),
         LYRICS_EARLIER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Earlier)),
         LYRICS_LATER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Later)),
         LYRICS_RESET_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Reset)),

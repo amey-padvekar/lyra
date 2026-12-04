@@ -84,6 +84,8 @@ pub struct PlaybackState {
     pub duration_ms: u64,
     /// The playing song's timing offset (positive = lyrics earlier).
     pub offset_ms: i64,
+    /// Every source was asked and none had lyrics for this song.
+    pub lyrics_missing: bool,
     /// A short status to show in place of the track info for a moment, e.g.
     /// "Lyrics 0.5 s earlier"; empty the rest of the time.
     pub notice: String,
@@ -174,6 +176,7 @@ impl PlaybackController {
             let saved = self.offsets.get(&offset_key(&np.title, &np.artist)).copied();
             self.apply_offset(saved.unwrap_or(0));
             self.offset_changed_at = None;
+            self.state.lyrics_missing = false;
             self.state.title = np.title.clone();
             self.state.artist = np.artist.clone();
             self.current_track = Some(track_id.clone());
@@ -202,6 +205,7 @@ impl PlaybackController {
         match &self.current_track {
             Some(current) if same_track(current, track_id) => {
                 crate::log!("lyrics: applying {} lines to engine", lines.len());
+                self.state.lyrics_missing = lines.is_empty();
                 self.engine.set_lyrics(lines);
                 true
             }
@@ -409,6 +413,22 @@ mod tests {
         assert_eq!(hub.state(now).notice, "Lyrics 1.5 s later");
         assert_eq!(hub.change_offset(OffsetChange::Reset, now).unwrap().1, 0);
         assert_eq!(hub.state(now).notice, "Lyrics timing reset");
+    }
+
+
+    #[test]
+    fn empty_lyrics_response_marks_the_song_missing_until_the_next_song() {
+        let now = Instant::now();
+        let mut hub = PlaybackController::new();
+        let id = hub.on_now_playing(np("A", "X", 180_000, 0, now)).unwrap();
+        assert!(!hub.state(now).lyrics_missing);
+        hub.on_lyrics(&id, Vec::new());
+        assert!(hub.state(now).lyrics_missing);
+        hub.on_lyrics(&id, lines());
+        assert!(!hub.state(now).lyrics_missing);
+        hub.on_lyrics(&id, Vec::new());
+        hub.on_now_playing(np("B", "X", 180_000, 0, now));
+        assert!(!hub.state(now).lyrics_missing);
     }
 
 }

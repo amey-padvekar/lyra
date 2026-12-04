@@ -9,6 +9,7 @@ use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
 use crate::lyrics::cache::LyricsCache;
 use crate::lyrics::fetcher::{LyricsFetcher, ProviderOrder};
+use crate::lyrics::user::UserLyrics;
 use crate::media::{MediaCommand, MediaReader, MediaSource, PlatformReader};
 use crate::playback::TrackId;
 
@@ -146,8 +147,11 @@ pub fn spawn_lyrics(
             }
         };
 
+        let user = UserLyrics::new()
+            .inspect_err(|e| crate::log!("could not open user lyrics, skipping them: {e}"))
+            .ok();
         for request in req_rx {
-            let lines = load_lyrics(&cache, &request);
+            let lines = load_lyrics(&cache, user.as_ref(), &request);
             if res_tx.send((request.track, lines)).is_err() {
                 break;
             }
@@ -155,8 +159,12 @@ pub fn spawn_lyrics(
     });
 }
 
-fn load_lyrics(cache: &LyricsCache, request: &LyricsRequest) -> Vec<LyricLine> {
+fn load_lyrics(cache: &LyricsCache, user: Option<&UserLyrics>, request: &LyricsRequest) -> Vec<LyricLine> {
     let (title, artist, duration_ms) = (&request.track.0, &request.track.1, request.track.2);
+    if let Some(lines) = user.and_then(|user| user.get(title, artist)) {
+        crate::log!("lyrics: using your lyrics for {title} - {artist}: {} lines", lines.len());
+        return lines;
+    }
     if !request.refresh
         && let Some(lines) = cache.get(title, artist, duration_ms)
         && !lines.is_empty()

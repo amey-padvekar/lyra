@@ -8,6 +8,9 @@ mod workers;
 
 use workers::{LyricsRequest, MediaRequest};
 
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -15,6 +18,7 @@ use slint::ComponentHandle;
 
 use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
+use crate::lyrics::user::UserLyrics;
 use crate::media::MediaSource;
 use crate::overlay::{
     MiniPlayerPresenter, MiniPlayerWindow, OverlayPresenter, OverlayWindow,
@@ -46,6 +50,9 @@ pub fn run() {
     let (lyrics_req_tx, lyrics_req_rx) = mpsc::channel::<LyricsRequest>();
     let (lyrics_res_tx, lyrics_res_rx) = mpsc::channel::<(TrackId, Vec<LyricLine>)>();
     let (seek_tx, seek_rx) = mpsc::channel::<f32>();
+    // "Load .lrc file" clicks, and the files then picked for a song.
+    let (load_tx, load_rx) = mpsc::channel::<()>();
+    let (file_tx, file_rx) = mpsc::channel::<(TrackId, PathBuf)>();
 
     // Before the worker starts polling, so the first poll already follows the
     // saved source.
@@ -119,6 +126,9 @@ pub fn run() {
             crate::log!("could not hide overlay: {e}");
         }
     });
+    overlay.on_load_lyrics_file(move || {
+        let _ = load_tx.send(());
+    });
     overlay.on_media_command(move |command| {
         if media_tx.send(MediaRequest::Command(command)).is_err() {
             crate::log!("media thread is gone, dropping {command:?}");
@@ -139,6 +149,10 @@ pub fn run() {
     let mut playback = PlaybackController::new();
     playback.set_saved_offsets(settings.lyrics.offsets.clone());
     let mut shown_offset = 0;
+    let user_lyrics = UserLyrics::new()
+        .inspect_err(|e| crate::log!("could not open user lyrics, loading files disabled: {e}"))
+        .ok();
+    let dialog_open = Rc::new(Cell::new(false));
     let mut presenter = OverlayPresenter::new(weak.clone());
     let mut mini_presenter = MiniPlayerPresenter::new(mini_weak.clone());
     let mut sources: Vec<MediaSource> = Vec::new();
@@ -240,6 +254,27 @@ pub fn run() {
             }
         }
 
+        let load_clicked = load_rx.try_iter().count() > 0;
+        if (requests.load_lyrics_file || load_clicked)
+            && !dialog_open.get()
+            && let Some(track) = playback.current_track().cloned()
+        {
+            open_lyrics_file_dialog(track, file_tx.clone(), dialog_open.clone());
+        }
+        for (track, path) in file_rx.try_iter() {
+            let Some(store) = &user_lyrics else {
+                continue;
+            };
+            match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|text| store.set(&track.0, &track.1, &text)) {
+                Ok(Some(lines)) => {
+                    crate::log!("lyrics: loaded {} for {} - {}", path.display(), track.0, track.1);
+                    playback.on_lyrics(&track, lines);
+                }
+                Ok(None) => crate::log!("lyrics: {} holds no lyrics, ignored", path.display()),
+                Err(e) => crate::log!("lyrics: could not load {}: {e}", path.display()),
+            }
+        }
+
         for change in requests.lyrics_timing {
             if let Some((key, offset)) = playback.change_offset(change, now)
                 && let Some(store) = &source_store
@@ -275,5 +310,29 @@ pub fn run() {
 
     if let Err(e) = overlay.run() {
         crate::log!("overlay window error: {e}");
+    }
+}
+
+/// Opens the "choose a lyrics file" dialog without blocking the frame loop:
+/// it runs as a future on Slint's event loop, and the picked file comes back
+/// on `file_tx`, tagged with the song it was picked for.
+fn open_lyrics_file_dialog(track: TrackId, file_tx: mpsc::Sender<(TrackId, PathBuf)>, dialog_open: Rc<Cell<bool>>) {
+    dialog_open.set(true);
+    let title = format!("Lyrics for {} – {}", track.0, track.1);
+    let open = dialog_open.clone();
+    let spawned = slint::spawn_local(async move {
+        let picked = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .add_filter("Lyrics", &["lrc", "txt"])
+            .pick_file()
+            .await;
+        open.set(false);
+        if let Some(file) = picked {
+            let _ = file_tx.send((track, file.path().to_path_buf()));
+        }
+    });
+    if let Err(e) = spawned {
+        crate::log!("could not open the lyrics file dialog: {e}");
+        dialog_open.set(false);
     }
 }

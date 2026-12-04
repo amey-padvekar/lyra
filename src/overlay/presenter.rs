@@ -26,6 +26,8 @@ const LYRIC_ENTER_DELAY_MS: u64 = 32;
 
 pub struct OverlayPresenter {
     weak: slint::Weak<MainWindow>,
+    /// The lyrics notice on screen, if any.
+    notice: &'static str,
     /// What the card currently shows; starts equal to the Slint defaults so
     /// only real changes get written.
     shown: PlaybackState,
@@ -48,6 +50,7 @@ impl OverlayPresenter {
     pub fn new(weak: slint::Weak<MainWindow>) -> Self {
         Self {
             weak,
+            notice: "",
             shown: PlaybackState::default(),
             last_line: None,
             last_next_line: None,
@@ -82,6 +85,19 @@ impl OverlayPresenter {
         ui.set_can_previous(state.can_previous);
         ui.set_can_seek(state.can_seek);
 
+        let notice = if state.lyrics_missing {
+            "No lyrics found for this song"
+        } else if is_unsynced(&state.line) {
+            "Only unsynced lyrics found for this song"
+        } else {
+            ""
+        };
+        if notice != self.notice {
+            ui.set_lyrics_notice(notice.into());
+            ui.set_lyrics_actions(!notice.is_empty());
+            self.notice = notice;
+        }
+
         self.render_lyrics(&ui, &state.previous_line, &state.line, &state.next_line);
 
         let progress = if state.duration_ms > 0 {
@@ -107,7 +123,6 @@ impl OverlayPresenter {
         // so say so instead of showing it.
         let raw_line = line.to_string();
         let unsynced = is_unsynced(line);
-        ui.set_lyrics_notice(if unsynced { "Only unsynced lyrics found for this track" } else { "" }.into());
         let (previous, line, next) = if unsynced { ("", "", "") } else { (previous, line, next) };
 
         // Only an ordinary one-line advance has a row already showing `line`

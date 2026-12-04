@@ -77,6 +77,46 @@ component ControlButton inherits Rectangle {
     }
 }
 
+// A rounded text button. `primary` fills it with the accent.
+component PillButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    callback clicked();
+
+    height: 36px;
+    min-width: label.preferred-width + 32px;
+    border-radius: self.height / 2;
+    background: primary
+        ? (touch.has-hover ? Theme.accent.brighter(0.12) : Theme.accent)
+        : (touch.has-hover ? #ffffff24 : #ffffff14);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    animate background {
+        duration: 120ms;
+        easing: ease-out;
+    }
+
+    label := Text {
+        text: root.text;
+        color: primary ? Theme.on-accent : #ffffff;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 // A small button with a stroked glyph: close, collapse/expand.
 component IconButton inherits ControlButton {
     in property <string> glyph;
@@ -308,6 +348,8 @@ export component MainWindow inherits Window {
     in property <string> previous-text;
     // Shown in place of the lyric stack, e.g. for unsynced lyrics.
     in property <string> lyrics-notice;
+    // Offer ways to supply lyrics under the notice.
+    in property <bool> lyrics-actions;
     // A brief status ("Lyrics 0.5 s earlier") shown in place of the track info.
     in property <string> status;
     in property <bool> is-playing;
@@ -322,6 +364,7 @@ export component MainWindow inherits Window {
     callback skip-previous();
     callback hide-overlay();
     callback show-mini-player();
+    callback load-lyrics-file();
     /// Where on the track the user clicked, as a 0.0-1.0 fraction. Deliberately
     /// not a position in ms: the track duration lives on the Rust side, and
     /// this way the UI never has to hold a second copy of it.
@@ -460,15 +503,30 @@ export component MainWindow inherits Window {
                     property <length> previous-y: current-y - LyricStyle.gap - previous-probe.height;
                     property <length> next-y: current-y + current-probe.height + LyricStyle.gap;
 
-                    if lyrics-notice != "": Text {
+                    if lyrics-notice != "": VerticalLayout {
                         width: 100%;
                         height: 100%;
-                        text: lyrics-notice;
-                        color: Theme.text-muted;
-                        font-size: 13px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
+                        alignment: center;
+                        spacing: 14px;
+                        Text {
+                            text: lyrics-notice;
+                            color: Theme.text-strong;
+                            font-size: 15px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if lyrics-actions: HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            PillButton {
+                                text: "Load .lrc file";
+                                primary: true;
+                                clicked => {
+                                    root.load-lyrics-file();
+                                }
+                            }
+                        }
                     }
 
                     LyricRow {
