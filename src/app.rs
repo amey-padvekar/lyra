@@ -105,6 +105,20 @@ pub fn run() {
             }
         });
     }
+    // Collapse: the card's mini-player button, the mirror of expand.
+    let collapse_mini = mini_weak.clone();
+    let collapse_overlay = weak.clone();
+    overlay.on_show_mini_player(move || {
+        set_mini_player_visible(&collapse_mini, true);
+        // Without a mini-player (it failed to start) keep the card, rather
+        // than leaving nothing on screen.
+        if mini_player_is_visible(&collapse_mini)
+            && let Some(overlay) = collapse_overlay.upgrade()
+            && let Err(e) = overlay.window().hide()
+        {
+            crate::log!("could not hide overlay: {e}");
+        }
+    });
     overlay.on_media_command(move |command| {
         if media_tx.send(MediaRequest::Command(command)).is_err() {
             crate::log!("media thread is gone, dropping {command:?}");

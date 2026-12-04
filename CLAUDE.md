@@ -4,10 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Lyra is a working always-on-top lyrics overlay (v0.4.x). **Windows (GSMTC)** and
-**macOS** (`media-control` CLI → AppleScript fallback) media backends are
-implemented; **Linux (MPRIS) is a stub** (`src/media/linux.rs` returns
-`Ok(None)`) so the crate compiles there — the real reader is Phase 1 work.
+Lyra is a working always-on-top lyrics overlay plus an optional mini-player
+(v0.4.x). All three media backends are implemented: **Windows** (GSMTC),
+**macOS** (`HybridReader`: the `media-control` CLI, falling back to AppleScript
+when it isn't installed; `brew install media-control`) and **Linux** (MPRIS via
+the `mpris` crate). The Linux backend has only been compiled by CI, not run on a
+real desktop. Phase 1 is implemented but its gate is not fully verified yet (see
+`UPGRADE_PLAN.md`).
 
 Planning docs, in reading order:
 - **`lyra.md`** — the original design spec and the *why* behind dependency
@@ -33,8 +36,44 @@ CI (`.github/workflows/ci.yml`) runs clippy + tests on Windows, macOS and Linux.
 `release.yml` builds Windows/macOS binaries on `v*` tags. `cargo fmt` is not
 enforced (the tree isn't fmt-clean yet).
 
-On this Windows dev machine the `windows` crate is memory-hungry to compile;
-`Cargo.toml` already trims debuginfo for deps. Use `cargo build -j 1` if rustc OOMs.
+On Windows the `windows` crate uses a lot of memory to compile, and
+`Cargo.toml` already trims debuginfo for deps. Use `cargo build -j 1` if rustc
+runs out of memory.
+
+## Knowledge graph (graphify)
+
+`graphify-out/` (gitignored) holds a code graph of this repo. Use it for
+"what uses / is affected by X" questions (`graphify affected "X"`,
+`graphify query`, `graphify path "A" "B"`, `graphify explain "X"`), and confirm
+answers against the source, because queries match keywords and can pull in
+unrelated nodes.
+
+Keep it current. The graph is a snapshot and doesn't see uncommitted edits:
+- Run `graphify update .` (code only, no LLM, a few seconds) after changing
+  Rust code and before relying on a graph query, and again at the end of any
+  task that added, removed, renamed or moved symbols or files.
+- The git hooks from `graphify hook install` rebuild it in the background on
+  commit, checkout, merge and rebase (log: `~/.cache/graphify-rebuild.log`).
+  If it's missing in a fresh clone, run `graphify hook install` and then
+  `graphify update .`.
+- `ui/main.slint` and `.lrc` fixtures aren't parsed, so the graph has no UI
+  nodes.
+
+## Design
+
+The UI follows direction A, "Vega", of the redesign canvas:
+https://claude.ai/artifact/KtJPemEKmgP1kJRigZ5G8s (`design/redesign/` is a
+snapshot of it; the `.dc.html` files only render inside that canvas, so edit
+there and copy them again).
+- Lyrics are the hero: previous / current (24 px) / next lines, with track info
+  as one small line. Transport appears on hover and stays visible while paused.
+  The mini-player shows the current lyric line. Unsynced lyrics show a notice
+  instead of the raw text.
+- Colours live in the `Theme` global in `ui/main.slint`; the accent is ice blue
+  (#8AB4FF), not a player's brand colour.
+- Direction C ("Sleeve", tint from the album art) is the plan for Phase 3
+  artwork: change `Theme` from the cover's colours and keep A's layout.
+  Direction B was not chosen.
 
 ## Architecture
 
@@ -60,19 +99,32 @@ overlay seek / transport callbacks ▶ ┘     │
   in `lyra.md` before changing it.
 - **`src/overlay/`** — `OverlayWindow` (window creation, drag, geometry
   persistence), `presenter.rs` (`OverlayPresenter`: the only code that knows the
-  Slint property layout, including the two-row lyric animation),
-  `screen.rs` (keep-on-screen, macOS window config). UI is `ui/main.slint`,
-  compiled by `build.rs`.
-- **`src/media/`** — `MediaReader` trait (`poll`, `execute(MediaCommand)`) and a
-  `PlatformReader` alias per OS, so `app` never needs its own `#[cfg]`.
+  Slint property layout, including the three-row lyric rotation: previous /
+  current / next, each row keeping its text while its role changes),
+  `screen.rs` (keep-on-screen, macOS window config), `mini.rs` (the
+  mini-player, also rendered from `PlaybackState`, with its own saved geometry).
+  UI is `ui/main.slint`, compiled by `build.rs`.
+- **`src/media/`** — `MediaReader` trait (`poll`, `execute(MediaCommand)`, plus
+  default-implemented `sources` / `set_preferred_source` for multi-session
+  backends) and a `PlatformReader` alias per OS, so `app` never needs its own
+  `#[cfg]`. Media sources are picked from the tray, and the choice is saved to
+  `settings.media.preferred_source`. On macOS a source id is a bundle id;
+  `HybridReader` reads the system session through `media-control` and any
+  other player through AppleScript (only the players in `SCRIPTABLE`), and
+  commands go to whichever player the last `poll` showed. A source that isn't running falls back to
+  the current session. Volume commands only work where the platform supports
+  them: MPRIS yes, GSMTC no, macOS only for Music, Spotify and TV (through
+  AppleScript's `sound volume`; `media-control` has no volume).
 - **`src/lyrics/`** — `fetcher.rs` (LRCLIB get → LRCLIB search → lyrics.ovh),
   hand-rolled `parser.rs` (LRC), `cache.rs` (versioned JSON entries keyed by an
   FNV-1a hash — **never** `DefaultHasher`, which isn't stable across Rust
   releases; bump `SCHEMA_VERSION` when the entry format changes).
 - **`src/settings.rs`** — `SettingsStore`: JSON in the platform config dir,
   atomic write. Every field must `#[serde(default)]` so old files keep loading.
-  Holds window geometry and the toggle hotkey (`global-hotkey` accelerator
-  syntax, e.g. `"Ctrl+Shift+L"`).
+  Holds overlay and mini-player geometry, the preferred media source, and the
+  global hotkeys (overlay/mini-player toggle, transport, volume) in
+  `global-hotkey` accelerator syntax, e.g. `"Ctrl+Shift+L"`. If a binding is
+  invalid, it's skipped and the other hotkeys still register.
 - **`src/cache/`** — `AppCache`: the platform cache dir (lyrics, log file).
 - **`src/logging.rs`** — `crate::log!` macro → stderr + rotating file in the
   cache dir (release builds have no console).

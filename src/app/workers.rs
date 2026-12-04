@@ -36,6 +36,12 @@ pub fn spawn_media(
     thread::spawn(move || {
         let mut reader = PlatformReader::new();
         let mut last_sources: Option<Vec<MediaSource>> = None;
+        // `app` queues the saved source before spawning this thread. Apply it
+        // before the first poll, or startup briefly shows (and fetches lyrics
+        // for) the automatic session instead.
+        while let Ok(request) = req_rx.try_recv() {
+            handle_request(&mut reader, request);
+        }
         loop {
             match reader.sources() {
                 Ok(sources) if last_sources.as_ref() != Some(&sources) => {
@@ -62,21 +68,54 @@ pub fn spawn_media(
             // arrives — so a button press acts immediately instead of waiting
             // out the rest of the tick, and the poll right after it refreshes
             // the card with the result.
+            //
+            // Everything else already queued is taken in the same go: a scroll
+            // sends a burst of volume steps, and running one per poll cycle
+            // kept the volume moving for seconds after the scroll stopped.
             match req_rx.recv_timeout(POLL_INTERVAL) {
-                Ok(MediaRequest::Command(command)) => {
-                    if let Err(e) = reader.execute(command) {
-                        crate::log!("media command {command:?} failed: {e}");
+                Ok(first) => {
+                    let pending = std::iter::once(first).chain(req_rx.try_iter()).collect();
+                    for request in coalesce(pending) {
+                        handle_request(&mut reader, request);
                     }
-                }
-                Ok(MediaRequest::SelectSource(id)) => {
-                    crate::log!("media: following source {id:?}");
-                    reader.set_preferred_source(id);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
     });
+}
+
+/// Merges back-to-back volume steps into one, keeping everything else in
+/// order: ten queued "+5" steps become a single "+50".
+fn coalesce(requests: Vec<MediaRequest>) -> Vec<MediaRequest> {
+    let mut merged: Vec<MediaRequest> = Vec::with_capacity(requests.len());
+    for request in requests {
+        if let (
+            Some(MediaRequest::Command(MediaCommand::AdjustVolume { delta_percent: total })),
+            MediaRequest::Command(MediaCommand::AdjustVolume { delta_percent }),
+        ) = (merged.last_mut(), &request)
+        {
+            *total = total.saturating_add(*delta_percent).clamp(-100, 100);
+            continue;
+        }
+        merged.push(request);
+    }
+    merged
+}
+
+fn handle_request(reader: &mut PlatformReader, request: MediaRequest) {
+    match request {
+        MediaRequest::Command(command) => {
+            if let Err(e) = reader.execute(command) {
+                crate::log!("media command {command:?} failed: {e}");
+            }
+        }
+        MediaRequest::SelectSource(id) => {
+            crate::log!("media: following source {id:?}");
+            reader.set_preferred_source(id);
+        }
+    }
 }
 
 /// Serves lyrics requests from the disk cache, falling back to the network.
@@ -131,5 +170,49 @@ fn load_lyrics(cache: &LyricsCache, title: &str, artist: &str, duration_ms: u64)
             crate::log!("lyrics: fetch failed for {title} - {artist}: {e}");
             Vec::new()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn volume(delta_percent: i8) -> MediaRequest {
+        MediaRequest::Command(MediaCommand::AdjustVolume { delta_percent })
+    }
+
+    fn deltas(requests: &[MediaRequest]) -> Vec<Option<i8>> {
+        requests
+            .iter()
+            .map(|r| match r {
+                MediaRequest::Command(MediaCommand::AdjustVolume { delta_percent }) => {
+                    Some(*delta_percent)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_burst_of_volume_steps_becomes_one() {
+        let merged = coalesce(vec![volume(5), volume(5), volume(5), volume(-5)]);
+        assert_eq!(deltas(&merged), vec![Some(10)]);
+    }
+
+    #[test]
+    fn other_requests_keep_their_place() {
+        let merged = coalesce(vec![
+            volume(5),
+            MediaRequest::Command(MediaCommand::TogglePlayPause),
+            volume(5),
+            volume(5),
+        ]);
+        assert_eq!(deltas(&merged), vec![Some(5), None, Some(10)]);
+    }
+
+    #[test]
+    fn a_merged_step_stays_in_range() {
+        let merged = coalesce(vec![volume(100), volume(100)]);
+        assert_eq!(deltas(&merged), vec![Some(100)]);
     }
 }
