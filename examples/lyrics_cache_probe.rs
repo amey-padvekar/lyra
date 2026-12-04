@@ -13,14 +13,8 @@ fn main() {
     assert!(cache.get(title, artist, duration_ms).is_none());
 
     let lines = vec![
-        LyricLine {
-            time_ms: 0,
-            text: "line a".to_string(),
-        },
-        LyricLine {
-            time_ms: 1_000,
-            text: "line b".to_string(),
-        },
+        LyricLine::new(0, "line a".to_string()),
+        LyricLine::new(1_000, "line b".to_string()),
     ];
     cache.set(title, artist, duration_ms, &lines).expect("set");
 

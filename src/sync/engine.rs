@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use crate::domain::NowPlaying;
-use crate::lyrics::LyricLine;
+use crate::lyrics::{LyricLine, LyricWord};
 
 /// A fresh poll whose position differs from the interpolated guess by more than
 /// this is treated as a seek (snap) rather than ordinary drift (ease).
@@ -30,6 +30,10 @@ pub struct SyncEngine {
     /// line earlier (the `[offset:]` convention of LRC files). Only line
     /// selection uses it; the reported position stays the player's.
     offset_ms: i64,
+    /// The line `tick` last returned, and how many of its words have started
+    /// (for karaoke; 0 when the line has no word timings).
+    active_index: Option<usize>,
+    sung_words: usize,
 }
 
 impl SyncEngine {
@@ -44,6 +48,8 @@ impl SyncEngine {
             seek_at: None,
             stale_polls_after_seek: 0,
             offset_ms: 0,
+            active_index: None,
+            sung_words: 0,
         }
     }
 
@@ -167,7 +173,24 @@ impl SyncEngine {
             .and_then(|i| i.checked_sub(1))
             .map(|i| self.lines[i].text.clone())
             .unwrap_or_default();
+        self.active_index = active_index;
+        self.sung_words = active_index.map_or(0, |i| {
+            self.lines[i].words.iter().take_while(|word| word.time_ms <= pos).count()
+        });
         active_index.map(|i| self.lines[i].text.clone())
+    }
+
+    /// The word timings of the line `tick` last returned; empty when it has
+    /// none. Call after `tick`.
+    pub fn current_words(&self) -> &[LyricWord] {
+        self.active_index
+            .and_then(|i| self.lines.get(i))
+            .map_or(&[], |line| line.words.as_slice())
+    }
+
+    /// How many of `current_words` have started. Call after `tick`.
+    pub fn sung_words(&self) -> usize {
+        self.sung_words
     }
 
     /// The lyric line after the one `tick` last returned — the next line to
@@ -243,18 +266,9 @@ mod tests {
 
     fn sample_lines() -> Vec<LyricLine> {
         vec![
-            LyricLine {
-                time_ms: 0,
-                text: "line 0".to_string(),
-            },
-            LyricLine {
-                time_ms: 5_000,
-                text: "line 1".to_string(),
-            },
-            LyricLine {
-                time_ms: 10_000,
-                text: "line 2".to_string(),
-            },
+            LyricLine::new(0, "line 0".to_string()),
+            LyricLine::new(5_000, "line 1".to_string()),
+            LyricLine::new(10_000, "line 2".to_string()),
         ]
     }
 
@@ -375,10 +389,7 @@ mod tests {
     fn next_line_is_the_first_line_before_playback_reaches_it() {
         let base = Instant::now();
         let mut engine = SyncEngine::new();
-        engine.set_lyrics(vec![LyricLine {
-            time_ms: 5_000,
-            text: "line 0".to_string(),
-        }]);
+        engine.set_lyrics(vec![LyricLine::new(5_000, "line 0".to_string())]);
         engine.on_poll(now_playing(0, true, base));
 
         assert_eq!(engine.tick(base), None);
@@ -507,8 +518,8 @@ mod tests {
         let now = Instant::now();
         let mut engine = SyncEngine::new();
         engine.set_lyrics(vec![
-            LyricLine { time_ms: 0, text: "one".into() },
-            LyricLine { time_ms: 10_000, text: "two".into() },
+            LyricLine::new(0, "one".into()),
+            LyricLine::new(10_000, "two".into()),
         ]);
         engine.on_poll(NowPlaying {
             title: "T".into(),
@@ -532,6 +543,49 @@ mod tests {
 
         engine.set_offset_ms(-20_000);
         assert_eq!(engine.tick(now).as_deref(), Some("one"));
+    }
+
+
+    /// Phase 2 gate: an enhanced-LRC fixture yields the right active word at
+    /// chosen timestamps.
+    #[test]
+    fn enhanced_lrc_reports_the_active_word() {
+        let now = Instant::now();
+        let lines = crate::lyrics::parser::parse_lrc(include_str!(
+            "../../tests/fixtures/lyrics/enhanced.lrc"
+        ));
+        let active_word_at = |position_ms: u64| {
+            let mut engine = SyncEngine::new();
+            engine.set_lyrics(lines.clone());
+            engine.on_poll(NowPlaying {
+                title: "Coastline".into(),
+                artist: "Sample Artist".into(),
+                duration_ms: 60_000,
+                is_playing: false,
+                position_ms,
+                received_at: now,
+                can_play_pause: true,
+                can_next: true,
+                can_previous: true,
+                can_seek: true,
+                source: None,
+                volume: None,
+            });
+            engine.tick(now);
+            let sung = engine.sung_words();
+            sung.checked_sub(1)
+                .map(|i| engine.current_words()[i].text.trim().to_string())
+        };
+
+        assert_eq!(active_word_at(12_000).as_deref(), Some("We"));
+        assert_eq!(active_word_at(12_799).as_deref(), Some("were"));
+        assert_eq!(active_word_at(12_800).as_deref(), Some("running"));
+        assert_eq!(active_word_at(14_500).as_deref(), Some("daylight"));
+        assert_eq!(active_word_at(16_700).as_deref(), Some("headlights"));
+        // A line without word timings has no active word.
+        assert_eq!(active_word_at(21_000), None);
+        // Before the first line, nothing.
+        assert_eq!(active_word_at(1_000), None);
     }
 
 }

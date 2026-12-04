@@ -8,7 +8,9 @@ use crate::lyrics::LyricLine;
 /// Bump when the on-disk entry format changes. Entries carrying any other
 /// version are treated as misses (and overwritten on the next fetch), so an
 /// upgrade never tries to deserialize a shape it no longer understands.
-const SCHEMA_VERSION: u32 = 1;
+/// v2: lines may carry word timings, and v1 entries could hold enhanced-LRC
+/// word tags inside a line's text.
+const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 struct Entry {
@@ -126,13 +128,13 @@ mod tests {
         // SCHEMA_VERSION deliberately instead of letting it drift.
         assert_eq!(key("Song", "Artist", 180_000), key("Song", "Artist", 180_000));
         assert_ne!(key("ab", "c", 1), key("a", "bc", 1));
-        assert!(key("Song", "Artist", 180_000).starts_with("lyrics-v1-"));
+        assert!(key("Song", "Artist", 180_000).starts_with("lyrics-v2-"));
     }
 
     #[test]
     fn round_trips() {
         let cache = temp_cache("roundtrip");
-        let lines = vec![LyricLine { time_ms: 1_000, text: "hello".into() }];
+        let lines = vec![LyricLine::new(1_000, "hello".into())];
         cache.set("Song", "Artist", 180_000, &lines).unwrap();
         assert_eq!(cache.get("Song", "Artist", 180_000), Some(lines));
         assert_eq!(cache.get("Song", "Other", 180_000), None);

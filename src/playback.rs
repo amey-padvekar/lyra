@@ -79,6 +79,11 @@ pub struct PlaybackState {
     pub volume: Option<f32>,
     pub previous_line: String,
     pub line: String,
+    /// The current line split into words, when its lyrics have word timings
+    /// (karaoke); empty otherwise. Joined, they make up `line`.
+    pub words: Vec<String>,
+    /// How many of `words` have been sung.
+    pub sung_words: usize,
     pub next_line: String,
     pub position_ms: u64,
     pub duration_ms: u64,
@@ -238,6 +243,14 @@ impl PlaybackController {
     /// Advance to `now` and return the snapshot to render.
     pub fn state(&mut self, now: Instant) -> &PlaybackState {
         self.state.line = self.engine.tick(now).unwrap_or_default();
+        let words = self.engine.current_words();
+        // Compared before copying: the words only change with the line.
+        if self.state.words.len() != words.len()
+            || self.state.words.iter().zip(words).any(|(a, b)| *a != b.text)
+        {
+            self.state.words = words.iter().map(|w| w.text.clone()).collect();
+        }
+        self.state.sung_words = self.engine.sung_words();
         self.state.next_line.clear();
         self.state.next_line.push_str(self.engine.next_line());
         self.state.previous_line.clear();
@@ -282,9 +295,9 @@ mod tests {
 
     fn lines() -> Vec<LyricLine> {
         vec![
-            LyricLine { time_ms: 0, text: "one".into() },
-            LyricLine { time_ms: 10_000, text: "two".into() },
-            LyricLine { time_ms: 20_000, text: "three".into() },
+            LyricLine::new(0, "one".into()),
+            LyricLine::new(10_000, "two".into()),
+            LyricLine::new(20_000, "three".into()),
         ]
     }
 

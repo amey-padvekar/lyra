@@ -69,10 +69,7 @@ pub fn lines_from_text(text: &str) -> Vec<LyricLine> {
     if plain.is_empty() {
         return Vec::new();
     }
-    vec![LyricLine {
-        time_ms: 0,
-        text: plain.to_string(),
-    }]
+    vec![LyricLine::new(0, plain.to_string())]
 }
 
 #[cfg(test)]

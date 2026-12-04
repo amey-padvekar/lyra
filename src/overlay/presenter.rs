@@ -100,6 +100,19 @@ impl OverlayPresenter {
 
         self.render_lyrics(&ui, &state.previous_line, &state.line, &state.next_line);
 
+        if self.shown.words != state.words || self.shown.sung_words != state.sung_words {
+            ui.set_karaoke(!state.words.is_empty());
+            if !state.words.is_empty() {
+                match slint::StyledText::from_markdown(&karaoke_markup(&state.words, state.sung_words)) {
+                    Ok(text) => ui.set_karaoke_text(text),
+                    Err(e) => {
+                        crate::log!("karaoke markup rejected, showing the plain line: {e}");
+                        ui.set_karaoke(false);
+                    }
+                }
+            }
+        }
+
         let progress = if state.duration_ms > 0 {
             (state.position_ms as f32 / state.duration_ms as f32).clamp(0.0, 1.0)
         } else {
@@ -243,6 +256,32 @@ fn set_instant(ui: &MainWindow, slot: usize, instant: bool) {
     }
 }
 
+/// The karaoke overlay for the current line: sung words white, the rest
+/// transparent so the dimmed row underneath shows through. Bold, to match the
+/// row's karaoke weight.
+fn karaoke_markup(words: &[String], sung: usize) -> String {
+    let mut markup = String::from("**");
+    for (i, word) in words.iter().enumerate() {
+        let color = if i < sung { "#ffffff" } else { "#ffffff00" };
+        markup.push_str(&format!("<font color=\"{color}\">{}</font>", escape_markdown(word)));
+    }
+    markup.push_str("**");
+    markup
+}
+
+/// Backslash-escapes every ASCII punctuation character, so lyrics containing
+/// `*`, `_`, `[`, `<`, `{` and the like render as written instead of as markup.
+fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_punctuation() {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Plain lyrics arrive as a single line holding every line of the song.
 pub(super) fn is_unsynced(line: &str) -> bool {
     line.contains('\n')
@@ -257,7 +296,20 @@ pub(super) fn format_mmss(ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_mmss, is_unsynced};
+    use super::{escape_markdown, format_mmss, is_unsynced, karaoke_markup};
+
+    #[test]
+    fn karaoke_markup_parses_even_with_markdown_in_the_lyrics() {
+        let words: Vec<String> = ["*Don't* ", "{stop} ", "<me> ", "_now_ ", "[1] ", "#2\\"]
+            .iter()
+            .map(|w| w.to_string())
+            .collect();
+        for sung in 0..=words.len() {
+            let markup = karaoke_markup(&words, sung);
+            assert!(slint::StyledText::from_markdown(&markup).is_ok(), "{markup}");
+        }
+        assert_eq!(escape_markdown("a*b"), "a\\*b");
+    }
 
     #[test]
     fn plain_lyrics_are_unsynced() {

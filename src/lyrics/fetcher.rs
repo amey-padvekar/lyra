@@ -200,10 +200,7 @@ impl LyricsProvider for LyricsOvh {
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        Ok(vec![LyricLine {
-            time_ms: 0,
-            text: text.to_string(),
-        }])
+        Ok(vec![LyricLine::new(0, text.to_string())])
     }
 }
 
@@ -251,10 +248,7 @@ fn track_to_lines(synced_lyrics: Option<String>, plain_lyrics: Option<String>) -
         return parser::parse_lrc(&synced);
     }
     if let Some(plain) = plain_lyrics.filter(|s| !s.is_empty()) {
-        return vec![LyricLine {
-            time_ms: 0,
-            text: plain,
-        }];
+        return vec![LyricLine::new(0, plain)];
     }
     Vec::new()
 }

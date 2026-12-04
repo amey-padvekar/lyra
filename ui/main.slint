@@ -213,6 +213,11 @@ component TransportControls inherits HorizontalLayout {
 global LyricStyle {
     out property <length> current-size: 24px;
     out property <int> current-weight: 650;
+    // Karaoke lines are bold: the styled-text overlay has no weight setting
+    // short of markdown bold, and the row under it has to match it exactly.
+    out property <int> karaoke-weight: 700;
+    // Words not sung yet; still clears 4.5:1 on the card.
+    out property <color> unsung: #ffffff70;
     out property <length> previous-size: 15px;
     out property <length> next-size: 16px;
     // Space between neighbouring lines.
@@ -238,6 +243,9 @@ global LyricStyle {
 component LyricRow inherits Text {
     in property <int> role;
     in property <bool> instant;
+    // Karaoke: as current, draw the whole line dimmed and bold, under the
+    // overlay that paints the sung words white.
+    in property <bool> karaoke;
     in property <length> current-y;
     in property <length> previous-y;
     in property <length> next-y;
@@ -246,9 +254,9 @@ component LyricRow inherits Text {
     wrap: word-wrap;
     width: 100%;
     font-size: role == 0 ? LyricStyle.current-size : (role == 3 || role == 4 ? LyricStyle.previous-size : LyricStyle.next-size);
-    font-weight: role == 0 ? LyricStyle.current-weight : 400;
+    font-weight: role == 0 ? (karaoke ? LyricStyle.karaoke-weight : LyricStyle.current-weight) : 400;
     // 62% and 50% white: both still clear 4.5:1 on the card.
-    color: role == 0 ? #ffffff : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
+    color: role == 0 ? (karaoke ? LyricStyle.unsung : #ffffff) : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
     y: role == 0 ? current-y : (role == 1 ? next-y : (role == 2 ? next-y + LyricStyle.drift : (role == 3 ? previous-y : previous-y - LyricStyle.drift)));
     opacity: role == 2 || role == 4 ? 0.0 : 1.0;
 
@@ -350,6 +358,10 @@ export component MainWindow inherits Window {
     in property <string> lyrics-notice;
     // Offer ways to supply lyrics under the notice.
     in property <bool> lyrics-actions;
+    // Karaoke: the current line has word timings, and `karaoke-text` holds it
+    // with the sung words white and the rest transparent.
+    in property <bool> karaoke;
+    in property <styled-text> karaoke-text;
     // A brief status ("Lyrics 0.5 s earlier") shown in place of the track info.
     in property <string> status;
     in property <bool> is-playing;
@@ -483,7 +495,7 @@ export component MainWindow inherits Window {
                     current-probe := Text {
                         text: current-text;
                         font-size: LyricStyle.current-size;
-                        font-weight: LyricStyle.current-weight;
+                        font-weight: karaoke ? LyricStyle.karaoke-weight : LyricStyle.current-weight;
                         wrap: word-wrap;
                         width: 100%;
                         y: 0;
@@ -529,29 +541,48 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    LyricRow {
+                    row-0 := LyricRow {
                         text: line-0-text;
                         role: line-0-role;
                         instant: line-0-instant;
+                        karaoke: root.karaoke;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
                     }
-                    LyricRow {
+                    row-1 := LyricRow {
                         text: line-1-text;
                         role: line-1-role;
                         instant: line-1-instant;
+                        karaoke: root.karaoke;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
                     }
-                    LyricRow {
+                    row-2 := LyricRow {
                         text: line-2-text;
                         role: line-2-role;
                         instant: line-2-instant;
+                        karaoke: root.karaoke;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
+                    }
+
+                    // Karaoke overlay. Takes its position and size from
+                    // whichever row is current, so it rides along while that
+                    // row is still moving up and growing into place.
+                    if karaoke: StyledText {
+                        x: 0;
+                        width: parent.width;
+                        y: line-0-role == 0 ? row-0.y : (line-1-role == 0 ? row-1.y : row-2.y);
+                        text: karaoke-text;
+                        default-font-size: line-0-role == 0 ? row-0.font-size : (line-1-role == 0 ? row-1.font-size : row-2.font-size);
+                        // Not `transparent`: Slint skips drawing a text item
+                        // whose own colour is fully transparent, spans and
+                        // all. Every word sets its colour anyway.
+                        default-color: #ffffff01;
+                        horizontal-alignment: center;
                     }
                 }
 
