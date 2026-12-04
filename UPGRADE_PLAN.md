@@ -41,23 +41,17 @@ start the next phase until the current gate passes for real (build/test/run).
 
 Not in `upgrades.md`, but every later phase depends on it.
 
-**Status (branch `linux-fix`):** items 1–5 and 7 implemented;
-clippy (`-D warnings`) + 39 tests green on Windows. Item 6 (tracing) deferred
-pending the open decision below.
+**Status: ✅ COMPLETE** (PR #1, branch `linux-fix`). Items 1–5 and 7 done;
+item 6 (tracing) deferred pending the open decision below.
 
-Verified by running the Windows debug build: legacy `window_geometry.json` is
-restored; move/resize writes `settings.json`; geometry survives two restarts
-without drift; an invalid hotkey falls back to Ctrl+Shift+L; a corrupt settings
-file falls back to defaults; Ctrl+Shift+L hides and re-shows the overlay.
-
-With live playback (Counting Stars, GSMTC): track detected, lyrics fetched and
-written as a `lyrics-v1-*` entry, served as a cache hit after restart; active and
-next line match the LRC timestamps; pause/play and click-to-seek reach the
-player and the overlay follows.
-
-Outstanding before the gate passes: first CI run on macOS/Linux. Next/previous
-buttons not clicked (they would skip the user's track); their code path is
-unchanged apart from the move to `overlay::on_media_command`.
+Gate evidence:
+- CI (clippy `-D warnings` + 39 tests) green on Windows, macOS and Linux.
+- Windows debug build: legacy `window_geometry.json` restored; move/resize
+  writes `settings.json`; geometry stable across two restarts; invalid hotkey
+  and corrupt settings fall back to defaults; Ctrl+Shift+L toggles the overlay.
+- Live playback (GSMTC): lyrics fetched → `lyrics-v1-*` entry → cache hit after
+  restart; active/next line match LRC timestamps; pause/play and click-to-seek
+  reach the player. Next/previous not clicked (code unchanged, only moved).
 
 **Scope**
 
