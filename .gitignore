@@ -13,3 +13,7 @@ Thumbs.db
 
 # Debug symbols
 *.pdb
+
+# Local tool state and logs
+.serena/
+debug.log
