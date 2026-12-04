@@ -8,7 +8,7 @@ mod mediaremote;
 pub mod windows;
 
 /// A transport command sent *to* the active media session.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaCommand {
     TogglePlayPause,
     Next,

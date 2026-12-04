@@ -56,16 +56,26 @@ impl WindowGeometry {
 }
 
 /// Accelerators use `global-hotkey`'s string syntax, e.g. `"Ctrl+Shift+L"`.
+///
+/// The transport bindings default to `""` (disabled): a global hotkey takes
+/// its key combination away from *every* other app, so these are opt-in
+/// rather than silently stealing something like Ctrl+Shift+P from an editor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HotkeySettings {
     pub toggle_overlay: String,
+    pub play_pause: String,
+    pub next: String,
+    pub previous: String,
 }
 
 impl Default for HotkeySettings {
     fn default() -> Self {
         Self {
             toggle_overlay: DEFAULT_TOGGLE_HOTKEY.to_string(),
+            play_pause: String::new(),
+            next: String::new(),
+            previous: String::new(),
         }
     }
 }
@@ -175,6 +185,23 @@ mod tests {
         std::fs::write(dir.join(SETTINGS_FILE), "{}").unwrap();
         let loaded = SettingsStore::in_dir(&dir).load();
         assert_eq!(loaded.hotkeys.toggle_overlay, DEFAULT_TOGGLE_HOTKEY);
+    }
+
+    #[test]
+    fn transport_hotkeys_are_disabled_by_default() {
+        let hotkeys = HotkeySettings::default();
+        assert!(hotkeys.play_pause.is_empty());
+        assert!(hotkeys.next.is_empty());
+        assert!(hotkeys.previous.is_empty());
+    }
+
+    #[test]
+    fn older_file_without_transport_hotkeys_still_loads() {
+        let dir = temp_dir("older");
+        std::fs::write(dir.join(SETTINGS_FILE), r#"{"hotkeys":{"toggle_overlay":"Alt+L"}}"#).unwrap();
+        let loaded = SettingsStore::in_dir(&dir).load();
+        assert_eq!(loaded.hotkeys.toggle_overlay, "Alt+L");
+        assert!(loaded.hotkeys.play_pause.is_empty());
     }
 
     #[test]

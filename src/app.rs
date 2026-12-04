@@ -53,9 +53,10 @@ pub fn run() {
     };
     let weak = overlay.as_weak();
 
-    // Cloned before the transport handler takes ownership: seeks travel the
-    // same channel to the same media thread, just from the frame loop.
-    let seek_cmd_tx = cmd_tx.clone();
+    // Cloned before the transport handler takes ownership: seeks and hotkey
+    // transports travel the same channel to the same media thread, just from
+    // the frame loop.
+    let frame_cmd_tx = cmd_tx.clone();
     overlay.on_media_command(move |command| {
         if cmd_tx.send(command).is_err() {
             crate::log!("media thread is gone, dropping {command:?}");
@@ -71,7 +72,7 @@ pub fn run() {
         }
     });
 
-    let system = system::SystemEvents::new(&settings.hotkeys.toggle_overlay);
+    let system = system::SystemEvents::new(&settings.hotkeys);
     let mut playback = PlaybackController::new();
     let mut presenter = OverlayPresenter::new(weak.clone());
 
@@ -100,6 +101,12 @@ pub fn run() {
                 crate::log!("could not toggle overlay visibility: {e}");
             }
         }
+        for command in requests.media_commands {
+            crate::log!("hotkey: {command:?}");
+            if frame_cmd_tx.send(command).is_err() {
+                crate::log!("media thread is gone, dropping {command:?}");
+            }
+        }
 
         while let Ok(np) = np_rx.try_recv() {
             if let Some(track_id) = playback.on_now_playing(np) {
@@ -117,7 +124,7 @@ pub fn run() {
         // frame is already superseded.
         if let Some(fraction) = seek_rx.try_iter().last()
             && let Some(command) = playback.seek_to_fraction(fraction, now)
-            && seek_cmd_tx.send(command).is_err()
+            && frame_cmd_tx.send(command).is_err()
         {
             crate::log!("media thread is gone, dropping seek");
         }

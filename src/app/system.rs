@@ -2,7 +2,9 @@
 //! (on Unix) the signal handler. Collapsed here into one `SystemEvents` poll
 //! so the frame loop asks a single question per tick.
 
-use crate::hotkey::HotkeyManager;
+use crate::hotkey::{HotkeyAction, HotkeyManager};
+use crate::media::MediaCommand;
+use crate::settings::HotkeySettings;
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use crate::tray::{Tray, TrayCommand};
 
@@ -15,6 +17,8 @@ type TrayHandle = ();
 pub struct SystemRequests {
     pub quit: bool,
     pub toggle_overlay: bool,
+    /// Transport commands from global hotkeys, in press order.
+    pub media_commands: Vec<MediaCommand>,
 }
 
 /// Must be created on the UI event loop's thread, and kept alive for the
@@ -26,8 +30,8 @@ pub struct SystemEvents {
 }
 
 impl SystemEvents {
-    pub fn new(toggle_hotkey: &str) -> Self {
-        let hotkeys = match HotkeyManager::new(toggle_hotkey) {
+    pub fn new(hotkey_settings: &HotkeySettings) -> Self {
+        let hotkeys = match HotkeyManager::new(hotkey_settings) {
             Ok(hotkeys) => Some(hotkeys),
             Err(e) => {
                 crate::log!("could not register global hotkey, toggle disabled: {e}");
@@ -43,8 +47,11 @@ impl SystemEvents {
     /// Non-blocking.
     pub fn poll(&self) -> SystemRequests {
         let mut requests = tray_requests(self.tray.as_ref());
-        if self.hotkeys.as_ref().is_some_and(HotkeyManager::poll_toggle) {
-            requests.toggle_overlay = true;
+        for action in self.hotkeys.iter().flat_map(HotkeyManager::poll) {
+            match action {
+                HotkeyAction::ToggleOverlay => requests.toggle_overlay = true,
+                HotkeyAction::Media(command) => requests.media_commands.push(command),
+            }
         }
         requests
     }
@@ -74,6 +81,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
     SystemRequests {
         quit: matches!(command, Some(TrayCommand::Quit)),
         toggle_overlay: matches!(command, Some(TrayCommand::ToggleVisibility)),
+        media_commands: Vec::new(),
     }
 }
 

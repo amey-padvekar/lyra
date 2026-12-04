@@ -4,43 +4,80 @@ use anyhow::Context;
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 
-use crate::settings::DEFAULT_TOGGLE_HOTKEY;
+use crate::media::MediaCommand;
+use crate::settings::{DEFAULT_TOGGLE_HOTKEY, HotkeySettings};
+
+/// What a registered global hotkey asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HotkeyAction {
+    ToggleOverlay,
+    Media(MediaCommand),
+}
 
 /// Must be constructed on the same thread that runs the UI event loop, and
 /// kept alive for the app's lifetime: `GlobalHotKeyManager` creates a hidden
 /// window that only receives `WM_HOTKEY` messages while that thread's message
 /// loop is being pumped, and dropping it destroys that window (unregistering
-/// the hotkey).
+/// the hotkeys).
 pub struct HotkeyManager {
     _manager: GlobalHotKeyManager,
-    toggle_id: u32,
+    bindings: Vec<(u32, HotkeyAction)>,
 }
 
 impl HotkeyManager {
-    /// `toggle` is an accelerator string such as `"Ctrl+Shift+L"` (see
-    /// `global-hotkey`'s `HotKey::from_str`). An unparseable binding falls back
-    /// to the default rather than leaving the user with no toggle at all.
-    pub fn new(toggle: &str) -> anyhow::Result<Self> {
+    /// The overlay toggle is always registered — an unparseable binding falls
+    /// back to the default rather than leaving the user with no way to bring
+    /// the card back. Transport bindings are optional: empty means disabled,
+    /// and one that fails (bad syntax, or already owned by another app) is
+    /// logged and skipped without affecting the others.
+    pub fn new(settings: &HotkeySettings) -> anyhow::Result<Self> {
         let manager = GlobalHotKeyManager::new()?;
-        let toggle = parse_or_default(toggle)?;
+
+        let toggle = parse_or_default(&settings.toggle_overlay)?;
         manager.register(toggle)?;
+        let mut bindings = vec![(toggle.id, HotkeyAction::ToggleOverlay)];
+
+        let transports = [
+            (&settings.play_pause, MediaCommand::TogglePlayPause),
+            (&settings.next, MediaCommand::Next),
+            (&settings.previous, MediaCommand::Previous),
+        ];
+        for (accelerator, command) in transports {
+            let accelerator = accelerator.trim();
+            if accelerator.is_empty() {
+                continue;
+            }
+            let registered = HotKey::from_str(accelerator)
+                .map_err(anyhow::Error::from)
+                .and_then(|hotkey| {
+                    manager.register(hotkey)?;
+                    Ok(hotkey)
+                });
+            match registered {
+                Ok(hotkey) => bindings.push((hotkey.id, HotkeyAction::Media(command))),
+                Err(e) => crate::log!("hotkey {accelerator:?} for {command:?} not registered: {e}"),
+            }
+        }
 
         Ok(Self {
             _manager: manager,
-            toggle_id: toggle.id,
+            bindings,
         })
     }
 
-    /// Non-blocking. Returns `true` if the toggle hotkey was pressed since the
-    /// last call.
-    pub fn poll_toggle(&self) -> bool {
-        let mut toggled = false;
+    /// Non-blocking. Every action whose hotkey was pressed since the last
+    /// call, in press order.
+    pub fn poll(&self) -> Vec<HotkeyAction> {
+        let mut actions = Vec::new();
         while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
-            if event.id == self.toggle_id && event.state == HotKeyState::Pressed {
-                toggled = true;
+            if event.state != HotKeyState::Pressed {
+                continue;
+            }
+            if let Some(&(_, action)) = self.bindings.iter().find(|(id, _)| *id == event.id) {
+                actions.push(action);
             }
         }
-        toggled
+        actions
     }
 }
 
