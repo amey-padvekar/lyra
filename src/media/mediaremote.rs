@@ -13,7 +13,7 @@ use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -30,8 +30,17 @@ const CANDIDATES: [&str; 3] = [
     "/usr/local/bin/media-control",
 ];
 
+/// The system Now Playing session as last reported by `media-control`.
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub now: NowPlaying,
+    /// The app that owns the session, e.g. `com.spotify.client`. For web
+    /// content this is the browser, not its WebKit/GPU helper process.
+    pub bundle_id: Option<String>,
+}
+
 pub struct MediaRemoteAdapter {
-    latest: Arc<Mutex<Option<NowPlaying>>>,
+    latest: Arc<Mutex<Option<Session>>>,
 }
 
 impl MediaRemoteAdapter {
@@ -66,7 +75,7 @@ impl MediaRemoteAdapter {
                     continue;
                 };
                 let payload = value.get("payload").unwrap_or(&value);
-                let parsed = parse_payload(payload, Instant::now());
+                let parsed = parse_payload(payload, Instant::now(), epoch_micros_now());
                 if let Ok(mut guard) = latest_writer.lock() {
                     *guard = parsed;
                 }
@@ -76,7 +85,7 @@ impl MediaRemoteAdapter {
         Some(Self { latest })
     }
 
-    pub fn latest(&self) -> Option<NowPlaying> {
+    pub fn latest(&self) -> Option<Session> {
         self.latest.lock().ok()?.clone()
     }
 
@@ -118,7 +127,12 @@ impl MediaRemoteAdapter {
 /// everything else is optional and defaulted — `duration`/`elapsedTime`
 /// default to `0` when absent, which `SyncEngine` already treats as "unknown
 /// position source" rather than a literal zero-length track.
-fn parse_payload(payload: &Value, received_at: Instant) -> Option<NowPlaying> {
+///
+/// `elapsedTimeMicros` is the position as of `timestampEpochMicros`, which can
+/// be minutes old: the stream's first line replays the last event, and a
+/// playing track sends nothing new until something changes. So a playing
+/// track's position is advanced to `now_epoch_micros`.
+fn parse_payload(payload: &Value, received_at: Instant, now_epoch_micros: u64) -> Option<Session> {
     let title = payload.get("title")?.as_str()?.to_string();
     if title.trim().is_empty() {
         return None;
@@ -131,9 +145,27 @@ fn parse_payload(payload: &Value, received_at: Instant) -> Option<NowPlaying> {
         .unwrap_or_default()
         .to_string();
     let duration_ms = micros_field(payload, "durationMicros");
-    let position_ms = micros_field(payload, "elapsedTimeMicros");
+    let mut position_ms = micros_field(payload, "elapsedTimeMicros");
+    if is_playing
+        && let Some(stamp) = payload.get("timestampEpochMicros").and_then(Value::as_f64)
+    {
+        let rate = payload.get("playbackRate").and_then(Value::as_f64).unwrap_or(1.0);
+        let since_ms = (now_epoch_micros as f64 - stamp).max(0.0) / 1_000.0;
+        position_ms += (since_ms * rate.max(0.0)) as u64;
+        if duration_ms > 0 {
+            position_ms = position_ms.min(duration_ms);
+        }
+    }
+    // Browsers on recent macOS report web media from a helper process
+    // (`com.apple.WebKit.GPU`) and name the browser as the parent.
+    let bundle_id = ["parentApplicationBundleIdentifier", "bundleIdentifier"]
+        .iter()
+        .find_map(|key| payload.get(*key).and_then(Value::as_str))
+        .filter(|id| !id.is_empty())
+        .map(str::to_string);
+    let source = bundle_id.as_deref().map(crate::media::macos::app_display_name);
 
-    Some(NowPlaying {
+    let now = NowPlaying {
         title,
         artist,
         duration_ms,
@@ -147,9 +179,16 @@ fn parse_payload(payload: &Value, received_at: Instant) -> Option<NowPlaying> {
         // capability information, so this is an assumption, not a report from
         // the source. A source that refuses the seek just snaps back.
         can_seek: true,
-        source: None,
+        source,
         volume: None,
-    })
+    };
+    Some(Session { now, bundle_id })
+}
+
+fn epoch_micros_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_micros() as u64)
 }
 
 fn micros_field(payload: &Value, key: &str) -> u64 {
@@ -175,7 +214,10 @@ mod tests {
             "elapsedTimeMicros": 45_000_000u64,
         });
 
-        let np = parse_payload(&payload, Instant::now()).expect("should parse");
+        let session = parse_payload(&payload, Instant::now(), 0).expect("should parse");
+        assert_eq!(session.bundle_id.as_deref(), Some("com.spotify.client"));
+        let np = session.now;
+        assert_eq!(np.source.as_deref(), Some("Spotify"));
         assert_eq!(np.title, "Song");
         assert_eq!(np.artist, "Artist");
         assert_eq!(np.duration_ms, 200_000);
@@ -186,12 +228,57 @@ mod tests {
     #[test]
     fn missing_title_is_rejected() {
         let payload = json!({ "bundleIdentifier": "com.spotify.client", "playing": true });
-        assert!(parse_payload(&payload, Instant::now()).is_none());
+        assert!(parse_payload(&payload, Instant::now(), 0).is_none());
+    }
+
+    #[test]
+    fn web_media_is_attributed_to_the_parent_browser() {
+        let payload = json!({
+            "bundleIdentifier": "com.apple.WebKit.GPU",
+            "parentApplicationBundleIdentifier": "com.google.Chrome",
+            "playing": true,
+            "title": "Song",
+        });
+
+        let session = parse_payload(&payload, Instant::now(), 0).expect("should parse");
+        assert_eq!(session.bundle_id.as_deref(), Some("com.google.Chrome"));
+        assert_eq!(session.now.source.as_deref(), Some("Google Chrome"));
+    }
+
+    #[test]
+    fn playing_position_is_advanced_to_now() {
+        let payload = json!({
+            "playing": true,
+            "title": "Song",
+            "durationMicros": 300_000_000u64,
+            "elapsedTimeMicros": 10_000_000u64,
+            "timestampEpochMicros": 1_000_000_000_000u64,
+            "playbackRate": 1.0,
+        });
+        // 90 s after the timestamp.
+        let np = parse_payload(&payload, Instant::now(), 1_000_090_000_000).unwrap().now;
+        assert_eq!(np.position_ms, 100_000);
+
+        // Never past the end of the track.
+        let np = parse_payload(&payload, Instant::now(), 1_001_000_000_000).unwrap().now;
+        assert_eq!(np.position_ms, 300_000);
+    }
+
+    #[test]
+    fn paused_position_is_not_advanced() {
+        let payload = json!({
+            "playing": false,
+            "title": "Song",
+            "elapsedTimeMicros": 10_000_000u64,
+            "timestampEpochMicros": 1_000_000_000_000u64,
+        });
+        let np = parse_payload(&payload, Instant::now(), 1_000_090_000_000).unwrap().now;
+        assert_eq!(np.position_ms, 10_000);
     }
 
     #[test]
     fn empty_payload_is_rejected() {
-        assert!(parse_payload(&json!({}), Instant::now()).is_none());
+        assert!(parse_payload(&json!({}), Instant::now(), 0).is_none());
     }
 
     #[test]
@@ -202,7 +289,7 @@ mod tests {
             "title": "Untitled",
         });
 
-        let np = parse_payload(&payload, Instant::now()).expect("should parse");
+        let np = parse_payload(&payload, Instant::now(), 0).expect("should parse").now;
         assert_eq!(np.artist, "");
         assert_eq!(np.duration_ms, 0);
         assert_eq!(np.position_ms, 0);
