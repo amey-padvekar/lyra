@@ -72,7 +72,7 @@ impl SystemEvents {
 fn create_tray() -> Option<TrayHandle> {
     // This is the only way to quit, so failing to create it is worth shouting
     // about.
-    match Tray::new() {
+    match Tray::new(run_on_startup()) {
         Ok(tray) => Some(tray),
         Err(e) => {
             crate::log!("could not create tray icon — no way to quit from the UI: {e}");
@@ -86,11 +86,50 @@ fn create_tray() -> Option<TrayHandle> {
     None
 }
 
+/// Whether Lyra starts at login, for the tray's check; `None` where the
+/// tray doesn't offer the setting.
+#[cfg(target_os = "windows")]
+fn run_on_startup() -> Option<bool> {
+    match crate::startup::is_enabled() {
+        Ok(enabled) => Some(enabled),
+        Err(e) => {
+            crate::log!("could not read run-on-startup state, showing it as off: {e}");
+            Some(false)
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn run_on_startup() -> Option<bool> {
+    None
+}
+
+/// Flips "Run on startup" and updates the tray's check to match.
+#[cfg(target_os = "windows")]
+fn toggle_run_on_startup(tray: &Tray) {
+    match crate::startup::toggle() {
+        Ok(enabled) => {
+            tray.set_startup_checked(enabled);
+            crate::log!("run on startup {}", if enabled { "enabled" } else { "disabled" });
+        }
+        Err(e) => crate::log!("could not toggle run on startup: {e}"),
+    }
+}
+
+/// Never called: the item only exists on Windows.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn toggle_run_on_startup(_tray: &Tray) {}
+
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
     let mut requests = SystemRequests::default();
     for command in tray.map(Tray::poll).unwrap_or_default() {
         match command {
+            TrayCommand::ToggleRunOnStartup => {
+                if let Some(tray) = tray {
+                    toggle_run_on_startup(tray);
+                }
+            }
             TrayCommand::Quit => requests.quit = true,
             TrayCommand::ToggleVisibility => requests.toggle_overlay = !requests.toggle_overlay,
             TrayCommand::ToggleMiniPlayer => {

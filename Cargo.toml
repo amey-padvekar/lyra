@@ -2,6 +2,10 @@
 name = "lyra"
 version = "0.4.0"
 edition = "2024"
+license = "MIT"
+description = "An always-on-top overlay that syncs lyrics to whatever is playing, via the system media session."
+repository = "https://github.com/amey-padvekar/lyra"
+readme = "README.md"
 
 [dependencies]
 anyhow = "1"
@@ -38,6 +42,7 @@ windows-future = "0.3"
 # `default-features = false` drops the gtk/libxdo features, which are Linux-only
 # and pull in dependencies this target has no use for.
 tray-icon = { version = "0.24", default-features = false }
+winreg = "0.52"
 
 [build-dependencies]
 slint-build = "1"

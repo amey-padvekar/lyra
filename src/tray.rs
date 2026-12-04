@@ -11,6 +11,7 @@ use crate::media::MediaSource;
 
 const SHOW_HIDE_ID: &str = "lyra.show-hide";
 const MINI_PLAYER_ID: &str = "lyra.mini-player";
+const STARTUP_ID: &str = "lyra.startup";
 const QUIT_ID: &str = "lyra.quit";
 const SOURCE_AUTO_ID: &str = "lyra.source-auto";
 /// Followed by the source's id. A prefix rather than a lookup table, so a
@@ -22,6 +23,8 @@ const SOURCE_PREFIX: &str = "lyra.source:";
 pub enum TrayCommand {
     ToggleVisibility,
     ToggleMiniPlayer,
+    /// Only offered where `Tray::new` got a startup state (Windows).
+    ToggleRunOnStartup,
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -32,15 +35,22 @@ pub struct Tray {
     /// has to outlive the event loop even though nothing reads it again.
     _icon: TrayIcon,
     sources_menu: Submenu,
+    /// "Run on startup", present only where the platform supports it.
+    startup_item: Option<CheckMenuItem>,
 }
 
 impl Tray {
     /// Must be called on the thread that runs the UI event loop: the tray icon
     /// is backed by a window that only receives its messages while that
     /// thread's message loop is pumped.
-    pub fn new() -> anyhow::Result<Self> {
+    ///
+    /// `run_on_startup` is the current state of the "Run on startup" check, or
+    /// `None` to leave the item out (platforms without it).
+    pub fn new(run_on_startup: Option<bool>) -> anyhow::Result<Self> {
         // Disabled until a platform reports more than nothing to choose from.
         let sources_menu = Submenu::new("Source", false);
+        let startup_item = run_on_startup
+            .map(|checked| CheckMenuItem::with_id(STARTUP_ID, "Run on startup", true, checked, None));
 
         let menu = Menu::new();
         menu.append_items(&[
@@ -48,8 +58,11 @@ impl Tray {
             &MenuItem::with_id(MINI_PLAYER_ID, "Mini player", true, None),
             &sources_menu,
             &PredefinedMenuItem::separator(),
-            &MenuItem::with_id(QUIT_ID, "Quit Lyra", true, None),
         ])?;
+        if let Some(item) = &startup_item {
+            menu.append(item)?;
+        }
+        menu.append(&MenuItem::with_id(QUIT_ID, "Quit Lyra", true, None))?;
 
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
@@ -60,7 +73,15 @@ impl Tray {
         Ok(Self {
             _icon: icon,
             sources_menu,
+            startup_item,
         })
+    }
+
+    /// Updates the "Run on startup" check after a toggle.
+    pub fn set_startup_checked(&self, checked: bool) {
+        if let Some(item) = &self.startup_item {
+            item.set_checked(checked);
+        }
     }
 
     /// Rebuilds the "Source" submenu: "Automatic" plus one entry per source,
@@ -126,6 +147,7 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         QUIT_ID => Some(TrayCommand::Quit),
         SHOW_HIDE_ID => Some(TrayCommand::ToggleVisibility),
         MINI_PLAYER_ID => Some(TrayCommand::ToggleMiniPlayer),
+        STARTUP_ID => Some(TrayCommand::ToggleRunOnStartup),
         SOURCE_AUTO_ID => Some(TrayCommand::SelectSource(None)),
         _ => id
             .strip_prefix(SOURCE_PREFIX)
@@ -165,6 +187,7 @@ mod tests {
         assert_eq!(command_for(QUIT_ID), Some(TrayCommand::Quit));
         assert_eq!(command_for(SHOW_HIDE_ID), Some(TrayCommand::ToggleVisibility));
         assert_eq!(command_for(MINI_PLAYER_ID), Some(TrayCommand::ToggleMiniPlayer));
+        assert_eq!(command_for(STARTUP_ID), Some(TrayCommand::ToggleRunOnStartup));
         assert_eq!(command_for(SOURCE_AUTO_ID), Some(TrayCommand::SelectSource(None)));
         assert_eq!(
             command_for("lyra.source:Spotify.exe"),
