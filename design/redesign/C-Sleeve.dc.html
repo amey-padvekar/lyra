@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sleeve direction</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+button{font:inherit;border:0;padding:0;cursor:pointer;background:transparent;display:flex;align-items:center;justify-content:center}
+</style>
+</helmet>
+<div style="width: 1440px; height: 460px; box-sizing: border-box; padding: 40px; background: #2b2d33; font-family: Inter, system-ui, sans-serif; display: flex; gap: 40px; align-items: flex-start">
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">Overlay · tinted from the artwork</div>
+    <div style="width: 440px; height: 310px; box-sizing: border-box; border-radius: 20px; border: 1px solid rgba(255,255,255,0.10); background: {{tint}}; box-shadow: 0 16px 40px rgba(0,0,0,0.35); padding: 18px 20px 16px; display: flex; flex-direction: column">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <div style="position: relative; overflow: hidden; width: 52px; height: 52px; flex-shrink: 0; border-radius: 10px; background: {{artBg}}" aria-hidden="true">
+          <div style="position: absolute; left: 10px; top: 12px; width: 28px; height: 28px; border-radius: 14px; background: {{artMark}}"></div>
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 16px; background: rgba(0,0,0,0.25)"></div>
+        </div>
+        <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+          <div style="font-size: 15px; font-weight: 700; color: #ffffff">Coastline</div>
+          <div style="font-size: 12px; color: rgba(255,255,255,0.72)">Sample Artist</div>
+        </div>
+        <span style="align-self: flex-start; font-size: 11px; color: rgba(255,255,255,0.72)">Music</span>
+      </div>
+      <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; gap: 9px; padding: 6px 0">
+        <div style="font-size: 15px; color: rgba(255,255,255,0.52)">the radio was playing something old</div>
+        <div style="font-size: 21px; font-weight: 700; line-height: 1.25; color: #ffffff">We were running out of daylight</div>
+        <div style="font-size: 15px; color: rgba(255,255,255,0.66)">chasing headlights down the coast</div>
+        <div style="font-size: 15px; color: rgba(255,255,255,0.52)">and every mile felt like a promise</div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px; font-size: 11px; color: rgba(255,255,255,0.72); font-variant-numeric: tabular-nums">
+        <span>1:12</span>
+        <div style="flex-grow: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.20)"><div style="width: 36%; height: 4px; border-radius: 2px; background: #ffffff"></div></div>
+        <span>3:19</span>
+        <button aria-label="Previous" style="width: 30px; height: 30px; border-radius: 15px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></path><path d="M19 6l-9 6 9 6z" fill="#ffffff"></path></svg></button>
+        <button aria-label="Pause" style="width: 36px; height: 36px; border-radius: 18px; background: #ffffff"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="{{tint}}"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="{{tint}}"></rect></svg></button>
+        <button aria-label="Next" style="width: 30px; height: 30px; border-radius: 15px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></path><path d="M5 6l9 6-9 6z" fill="#ffffff"></path></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">Same card, another album</div>
+    <div style="width: 440px; height: 310px; box-sizing: border-box; border-radius: 20px; border: 1px solid rgba(255,255,255,0.10); background: #45291f; box-shadow: 0 16px 40px rgba(0,0,0,0.35); padding: 18px 20px 16px; display: flex; flex-direction: column">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <div style="position: relative; overflow: hidden; width: 52px; height: 52px; flex-shrink: 0; border-radius: 10px; background: #c9683f" aria-hidden="true">
+          <div style="position: absolute; left: 6px; top: 6px; width: 40px; height: 18px; border-radius: 4px; background: #f3c27a"></div>
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 16px; background: rgba(0,0,0,0.25)"></div>
+        </div>
+        <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+          <div style="font-size: 15px; font-weight: 700; color: #ffffff">Paper Lanterns</div>
+          <div style="font-size: 12px; color: rgba(255,255,255,0.72)">Another Artist</div>
+        </div>
+        <span style="align-self: flex-start; font-size: 11px; color: rgba(255,255,255,0.72)">Firefox</span>
+      </div>
+      <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; gap: 9px; padding: 6px 0">
+        <div style="font-size: 15px; color: rgba(255,255,255,0.52)">we lit them one by one</div>
+        <div style="font-size: 21px; font-weight: 700; line-height: 1.25; color: #ffffff">and let the river carry what we couldn't say out loud</div>
+        <div style="font-size: 15px; color: rgba(255,255,255,0.66)">downstream, past the bridge</div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px; font-size: 11px; color: rgba(255,255,255,0.72); font-variant-numeric: tabular-nums">
+        <span>2:40</span>
+        <div style="flex-grow: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.20)"><div style="width: 62%; height: 4px; border-radius: 2px; background: #ffffff"></div></div>
+        <span>4:18</span>
+        <button aria-label="Previous" style="width: 30px; height: 30px; border-radius: 15px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></path><path d="M19 6l-9 6 9 6z" fill="#ffffff"></path></svg></button>
+        <button aria-label="Play" style="width: 36px; height: 36px; border-radius: 18px; background: #ffffff"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="#45291f"></path></svg></button>
+        <button aria-label="Next" style="width: 30px; height: 30px; border-radius: 15px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></path><path d="M5 6l9 6-9 6z" fill="#ffffff"></path></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">Mini-player · 380 × 96</div>
+    <div style="width: 380px; height: 96px; box-sizing: border-box; border-radius: 18px; border: 1px solid rgba(255,255,255,0.10); background: {{tint}}; box-shadow: 0 12px 32px rgba(0,0,0,0.32); padding: 12px; display: flex; gap: 12px">
+      <div style="position: relative; overflow: hidden; width: 72px; height: 72px; flex-shrink: 0; border-radius: 12px; background: {{artBg}}" aria-hidden="true">
+        <div style="position: absolute; left: 14px; top: 16px; width: 40px; height: 40px; border-radius: 20px; background: {{artMark}}"></div>
+        <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 22px; background: rgba(0,0,0,0.25)"></div>
+      </div>
+      <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between">
+        <div style="display: flex; align-items: flex-start; gap: 8px">
+          <div style="flex-grow: 1; min-width: 0">
+            <div style="font-size: 14px; font-weight: 700; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Coastline</div>
+            <div style="font-size: 12px; color: rgba(255,255,255,0.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Sample Artist  ·  Music</div>
+          </div>
+          <button aria-label="Expand to lyrics" style="width: 26px; height: 26px; flex-shrink: 0; border-radius: 13px; background: rgba(255,255,255,0.10)"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6" stroke="#ffffff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px">
+          <div style="flex-grow: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.20)"><div style="width: 36%; height: 4px; border-radius: 2px; background: #ffffff"></div></div>
+          <button aria-label="Previous" style="width: 26px; height: 26px; border-radius: 13px"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></path><path d="M19 6l-9 6 9 6z" fill="#ffffff"></path></svg></button>
+          <button aria-label="Pause" style="width: 30px; height: 30px; border-radius: 15px; background: #ffffff"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="{{tint}}"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="{{tint}}"></rect></svg></button>
+          <button aria-label="Next" style="width: 26px; height: 26px; border-radius: 13px"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></path><path d="M5 6l9 6-9 6z" fill="#ffffff"></path></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tint":{"editor":"color","default":"#1D3A40","options":["#1D3A40","#23324A","#45291F","#1F2B45"]},"$preview":{"width":1440,"height":460}}'>
+class Component extends DCLogic {
+renderVals() {
+const tint = this.props.tint ?? '#1D3A40';
+return { tint, artBg: '#3f8f8a', artMark: '#f0d98a' };
+}
+}
+</script>
+</body>
+</html>

@@ -61,6 +61,12 @@ impl OverlayWindow {
         })
     }
 
+    /// The card's "switch to mini-player" button: the caller decides what
+    /// that means (show the mini-player, hide this).
+    pub fn on_show_mini_player(&self, handler: impl Fn() + 'static) {
+        self.window.on_show_mini_player(handler);
+    }
+
     pub fn as_weak(&self) -> slint::Weak<MainWindow> {
         self.window.as_weak()
     }

@@ -1,5 +1,5 @@
-//! The mini-player: a compact always-on-top bar with track info, transport,
-//! progress and (where the player supports it) volume. Hidden until toggled
+//! The mini-player: a compact always-on-top bar with track info, the current
+//! lyric, transport, progress and (where the player supports it) scroll-to-change volume. Hidden until toggled
 //! from the tray or a hotkey; remembers its own position separately from the
 //! lyrics card.
 
@@ -19,8 +19,8 @@ use crate::settings::{SettingsStore, WindowGeometry};
 const DEFAULT_GEOMETRY: WindowGeometry = WindowGeometry {
     x: 120.0,
     y: 120.0,
-    width: 360.0,
-    height: 104.0,
+    width: 400.0,
+    height: 76.0,
 };
 
 pub struct MiniPlayerWindow {
@@ -167,6 +167,11 @@ impl MiniPlayerPresenter {
                     .unwrap_or_default()
                     .into(),
             );
+        }
+        if first || shown.line != state.line {
+            // Unsynced lyrics are the whole song in one line; show the note.
+            let line = if super::presenter::is_unsynced(&state.line) { "" } else { &state.line };
+            ui.set_current_line(line.into());
         }
         ui.set_is_playing(state.is_playing);
         ui.set_can_play_pause(state.can_play_pause);

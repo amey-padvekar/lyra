@@ -44,6 +44,7 @@ pub struct PlaybackState {
     pub source: Option<String>,
     /// Player volume 0.0–1.0, `None` where unsupported.
     pub volume: Option<f32>,
+    pub previous_line: String,
     pub line: String,
     pub next_line: String,
     pub position_ms: u64,
@@ -150,6 +151,8 @@ impl PlaybackController {
         self.state.line = self.engine.tick(now).unwrap_or_default();
         self.state.next_line.clear();
         self.state.next_line.push_str(self.engine.next_line());
+        self.state.previous_line.clear();
+        self.state.previous_line.push_str(self.engine.previous_line());
         self.state.position_ms = self.engine.position_ms(now);
         self.state.duration_ms = self.engine.duration_ms();
         &self.state
@@ -244,6 +247,7 @@ mod tests {
         let id = hub.on_now_playing(np("A", "X", 180_000, 12_000, now)).unwrap();
         hub.on_lyrics(&id, lines());
         let state = hub.state(now);
+        assert_eq!(state.previous_line, "one");
         assert_eq!(state.line, "two");
         assert_eq!(state.next_line, "three");
         assert_eq!(state.duration_ms, 180_000);

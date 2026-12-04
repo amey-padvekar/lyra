@@ -21,6 +21,7 @@ pub struct SyncEngine {
     last_poll: Option<NowPlaying>,
     baseline_ms: u64,
     upcoming_line: String,
+    previous_line: String,
     /// When the last locally-issued seek was applied, and how many polls have
     /// been discarded as predating it. Cleared as soon as a poll catches up.
     seek_at: Option<Instant>,
@@ -35,6 +36,7 @@ impl SyncEngine {
             last_poll: None,
             baseline_ms: 0,
             upcoming_line: String::new(),
+            previous_line: String::new(),
             seek_at: None,
             stale_polls_after_seek: 0,
         }
@@ -150,6 +152,10 @@ impl SyncEngine {
             .get(next_index)
             .map(|line| line.text.clone())
             .unwrap_or_default();
+        self.previous_line = active_index
+            .and_then(|i| i.checked_sub(1))
+            .map(|i| self.lines[i].text.clone())
+            .unwrap_or_default();
         active_index.map(|i| self.lines[i].text.clone())
     }
 
@@ -158,6 +164,12 @@ impl SyncEngine {
     /// whatever `tick` most recently computed, so call it after `tick`.
     pub fn next_line(&self) -> &str {
         &self.upcoming_line
+    }
+
+    /// The lyric line before the one `tick` last returned, or empty on the
+    /// first line and before it. Like `next_line`, call it after `tick`.
+    pub fn previous_line(&self) -> &str {
+        &self.previous_line
     }
 
     pub fn position_ms(&self, now: Instant) -> u64 {
@@ -321,6 +333,20 @@ mod tests {
             Some("line 1".to_string())
         );
         assert_eq!(engine.next_line(), "line 2");
+    }
+
+    #[test]
+    fn previous_line_is_the_line_before_current() {
+        let base = Instant::now();
+        let mut engine = SyncEngine::new();
+        engine.set_lyrics(sample_lines());
+        engine.on_poll(now_playing(0, true, base));
+
+        engine.tick(base);
+        assert_eq!(engine.previous_line(), "");
+
+        engine.tick(base + Duration::from_millis(6_000));
+        assert_eq!(engine.previous_line(), "line 0");
     }
 
     #[test]
