@@ -18,10 +18,11 @@ use slint::ComponentHandle;
 
 use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
-use crate::lyrics::user::UserLyrics;
+use crate::lyrics::user::{UserLyrics, lines_from_text};
 use crate::media::MediaSource;
 use crate::overlay::{
-    MiniPlayerPresenter, MiniPlayerWindow, OverlayPresenter, OverlayWindow, grow_overlay_height,
+    LyricsSearchWindow, MiniPlayerPresenter, MiniPlayerWindow, OverlayPresenter, OverlayWindow,
+    grow_overlay_height,
     mini_player_is_visible, set_mini_player_visible,
 };
 use crate::playback::{PlaybackController, TrackId};
@@ -56,6 +57,9 @@ pub fn run() {
     // "Load .lrc file" clicks, and the files then picked for a song.
     let (load_tx, load_rx) = mpsc::channel::<()>();
     let (file_tx, file_rx) = mpsc::channel::<(TrackId, PathBuf)>();
+    // "Search lyrics" clicks, and the lyrics then chosen for a song.
+    let (search_tx, search_rx) = mpsc::channel::<()>();
+    let (chosen_tx, chosen_rx) = mpsc::channel::<(TrackId, String)>();
 
     // Before the worker starts polling, so the first poll already follows the
     // saved source.
@@ -129,8 +133,23 @@ pub fn run() {
             crate::log!("could not hide overlay: {e}");
         }
     });
+    let search = LyricsSearchWindow::new()
+        .inspect_err(|e| crate::log!("could not create the lyrics search window, continuing without it: {e}"))
+        .ok();
+    if let Some(search) = &search {
+        search.on_choose(move |track, text| {
+            let _ = chosen_tx.send((track, text));
+        });
+        let search_load_tx = load_tx.clone();
+        search.on_load_file(move || {
+            let _ = search_load_tx.send(());
+        });
+    }
     overlay.on_load_lyrics_file(move || {
         let _ = load_tx.send(());
+    });
+    overlay.on_search_lyrics(move || {
+        let _ = search_tx.send(());
     });
     overlay.on_media_command(move |command| {
         if media_tx.send(MediaRequest::Command(command)).is_err() {
@@ -265,6 +284,26 @@ pub fn run() {
             && let Some(track) = playback.current_track().cloned()
         {
             open_lyrics_file_dialog(track, file_tx.clone(), dialog_open.clone());
+        }
+        let search_clicked = search_rx.try_iter().count() > 0;
+        if (requests.search_lyrics || search_clicked)
+            && let Some(search) = &search
+            && let Some(track) = playback.current_track().cloned()
+        {
+            search.open(track);
+        }
+        for (track, text) in chosen_rx.try_iter() {
+            let lines = match &user_lyrics {
+                Some(store) => store.set(&track.0, &track.1, &text).unwrap_or_else(|e| {
+                    crate::log!("lyrics: could not save the chosen lyrics: {e}");
+                    Some(lines_from_text(&text))
+                }),
+                None => Some(lines_from_text(&text)),
+            };
+            if let Some(lines) = lines.filter(|lines| !lines.is_empty()) {
+                crate::log!("lyrics: using searched lyrics for {} - {}", track.0, track.1);
+                playback.on_lyrics(&track, lines);
+            }
         }
         for (track, path) in file_rx.try_iter() {
             let Some(store) = &user_lyrics else {

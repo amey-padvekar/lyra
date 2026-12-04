@@ -30,6 +30,8 @@ pub struct SystemRequests {
     pub lyrics_order: Option<ProviderOrder>,
     /// "Load .lrc file…" was picked from the tray.
     pub load_lyrics_file: bool,
+    /// "Search lyrics…" was picked from the tray.
+    pub search_lyrics: bool,
     /// A line count picked from the tray.
     pub lines_on_screen: Option<LinesOnScreen>,
 }
@@ -180,6 +182,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             TrayCommand::LyricsTiming(change) => requests.lyrics_timing.push(change),
             TrayCommand::LyricsOrder(order) => requests.lyrics_order = Some(order),
             TrayCommand::LoadLyricsFile => requests.load_lyrics_file = true,
+            TrayCommand::SearchLyrics => requests.search_lyrics = true,
             TrayCommand::LinesOnScreen(lines) => requests.lines_on_screen = Some(lines),
         }
     }

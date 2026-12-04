@@ -11,12 +11,14 @@ mod geometry;
 mod mini;
 mod presenter;
 mod screen;
+mod search;
 
 pub use mini::{
     MiniPlayerPresenter, MiniPlayerWindow, is_visible as mini_player_is_visible,
     set_visible as set_mini_player_visible,
 };
 pub use presenter::OverlayPresenter;
+pub use search::LyricsSearchWindow;
 
 /// Grows (or, negative, shrinks) the card's height, e.g. when the number of
 /// lyric lines on screen changes. The geometry watcher saves the new size.
@@ -72,6 +74,11 @@ impl OverlayWindow {
     /// The "Load .lrc file" button under a lyrics notice.
     pub fn on_load_lyrics_file(&self, handler: impl Fn() + 'static) {
         self.window.on_load_lyrics_file(handler);
+    }
+
+    /// The "Search lyrics" button under a lyrics notice.
+    pub fn on_search_lyrics(&self, handler: impl Fn() + 'static) {
+        self.window.on_search_lyrics(handler);
     }
 
     /// The card's "switch to mini-player" button: the caller decides what

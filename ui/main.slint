@@ -408,6 +408,7 @@ export component MainWindow inherits Window {
     callback hide-overlay();
     callback show-mini-player();
     callback load-lyrics-file();
+    callback search-lyrics();
     /// Where on the track the user clicked, as a 0.0-1.0 fraction. Deliberately
     /// not a position in ms: the track duration lives on the Rust side, and
     /// this way the UI never has to hold a second copy of it.
@@ -603,8 +604,14 @@ export component MainWindow inherits Window {
                             alignment: center;
                             spacing: 8px;
                             PillButton {
-                                text: "Load .lrc file";
+                                text: "Search lyrics";
                                 primary: true;
+                                clicked => {
+                                    root.search-lyrics();
+                                }
+                            }
+                            PillButton {
+                                text: "Load .lrc file";
                                 clicked => {
                                     root.load-lyrics-file();
                                 }
@@ -1073,6 +1080,292 @@ export component MiniPlayer inherits Window {
                         width: parent.width * progress;
                         height: parent.height;
                         background: Theme.accent;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One search result in the "Find lyrics" window.
+export struct SearchResult {
+    title: string,
+    // "Artist · 4:18 · same length · LRCLIB"
+    meta: string,
+    // 0 = word sync, 1 = synced, 2 = text only.
+    kind: int,
+}
+
+export struct PreviewLine {
+    time: string,
+    text: string,
+}
+
+// Picks lyrics for the playing song from every provider's search results,
+// or from a file. Opened from the tray or the card's lyrics notice.
+export component LyricsSearch inherits Window {
+    preferred-width: 760px;
+    preferred-height: 500px;
+    min-width: 560px;
+    min-height: 380px;
+    title: "Find lyrics";
+    background: #111216;
+    default-font-size: 13px;
+
+    in-out property <string> query;
+    in property <[SearchResult]> results;
+    in property <int> selected: -1;
+    in property <[PreviewLine]> preview;
+    // Under the list: searching, nothing found, or what picking does.
+    in property <string> status;
+    in property <bool> searching;
+
+    callback search(string);
+    callback pick(int);
+    callback use-selected();
+    callback load-file();
+    callback cancel();
+
+    forward-focus: query-input;
+
+    VerticalLayout {
+        // Search row.
+        VerticalLayout {
+            padding: 18px;
+            padding-bottom: 14px;
+            spacing: 12px;
+            Text {
+                text: "Find lyrics for this song";
+                color: #ffffff;
+                font-size: 15px;
+                font-weight: 650;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    height: 40px;
+                    horizontal-stretch: 1;
+                    border-radius: 12px;
+                    background: #ffffff0f;
+                    border-width: 1px;
+                    border-color: query-input.has-focus ? Theme.accent.with-alpha(0.6) : #ffffff1a;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Path {
+                                width: 14px;
+                                height: 14px;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: "M 17.5 17.5 L 21 21 M 11 4.5 A 6.5 6.5 0 1 0 11 17.5 A 6.5 6.5 0 1 0 11 4.5";
+                                stroke: Theme.text-muted;
+                                stroke-width: 2.2px;
+                                stroke-line-cap: round;
+                            }
+                        }
+                        query-input := TextInput {
+                            text <=> root.query;
+                            color: #ffffff;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                            single-line: true;
+                            accessible-label: "Search lyrics";
+                            accepted => {
+                                root.search(root.query);
+                            }
+                        }
+                    }
+                }
+                PillButton {
+                    height: 40px;
+                    text: root.searching ? "Searching…" : "Search";
+                    primary: true;
+                    clicked => {
+                        root.search(root.query);
+                    }
+                }
+                PillButton {
+                    height: 40px;
+                    text: "Load .lrc file…";
+                    clicked => {
+                        root.load-file();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #ffffff0f;
+        }
+
+        // Results and preview.
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            Flickable {
+                width: 400px;
+                viewport-height: root.results.length * 66px + 12px;
+                for result[i] in root.results: Rectangle {
+                    x: 8px;
+                    y: 6px + i * 66px;
+                    width: parent.width - 16px;
+                    height: 62px;
+                    border-radius: 12px;
+                    background: i == root.selected ? #ffffff12 : (row-touch.has-hover ? #ffffff0a : transparent);
+                    accessible-role: button;
+                    accessible-label: result.title + ", " + result.meta;
+                    accessible-action-default => {
+                        root.pick(i);
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 16px;
+                                height: 16px;
+                                border-radius: 8px;
+                                border-width: 2px;
+                                border-color: i == root.selected ? Theme.accent : #ffffff40;
+                                Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: i == root.selected ? Theme.accent : transparent;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: result.title;
+                                color: #ffffff;
+                                font-size: 13px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: result.meta;
+                                color: Theme.text-muted;
+                                font-size: 11px;
+                                overflow: elide;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 20px;
+                                width: badge.preferred-width + 16px;
+                                border-radius: 10px;
+                                background: result.kind == 0 ? Theme.accent.with-alpha(0.2) : (result.kind == 1 ? #ffffff1a : #ffffff0d);
+                                badge := Text {
+                                    text: result.kind == 0 ? "WORD SYNC" : (result.kind == 1 ? "SYNCED" : "TEXT ONLY");
+                                    color: result.kind == 0 ? Theme.accent : (result.kind == 1 ? Theme.text-strong : Theme.text-muted);
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    row-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.pick(i);
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 1px;
+                background: #ffffff0f;
+            }
+
+            VerticalLayout {
+                padding: 16px;
+                padding-left: 20px;
+                spacing: 10px;
+                horizontal-stretch: 1;
+                Text {
+                    text: "PREVIEW";
+                    color: Theme.text-muted;
+                    font-size: 11px;
+                    font-weight: 600;
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    viewport-height: root.preview.length * 26px;
+                    for line[i] in root.preview: HorizontalLayout {
+                        y: i * 26px;
+                        width: parent.width;
+                        height: 26px;
+                        spacing: line.time == "" ? 0px : 12px;
+                        Text {
+                            // No time column for text-only lyrics.
+                            width: line.time == "" ? 0px : 40px;
+                            text: line.time;
+                            color: #6f7079;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: line.text;
+                            color: Theme.text-strong;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #ffffff0f;
+        }
+
+        HorizontalLayout {
+            padding: 14px;
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 12px;
+            Text {
+                text: root.status;
+                color: Theme.text-muted;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            PillButton {
+                height: 40px;
+                text: "Cancel";
+                clicked => {
+                    root.cancel();
+                }
+            }
+            PillButton {
+                height: 40px;
+                text: "Use these lyrics";
+                primary: true;
+                opacity: root.selected >= 0 ? 1.0 : 0.4;
+                clicked => {
+                    if (root.selected >= 0) {
+                        root.use-selected();
                     }
                 }
             }

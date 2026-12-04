@@ -117,3 +117,36 @@ fn configure_macos_window(order_front: bool) {
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn ensure_on_screen(_window: &slint::Window) {}
+
+/// Brings an ordinary (not always-on-top) window of ours to the front with
+/// keyboard focus. Lyra is an accessory app on macOS, so a newly shown window
+/// would otherwise open behind whatever app is active.
+#[cfg(target_os = "macos")]
+pub fn focus_window(title: &str) {
+    use objc2::MainThreadMarker;
+    use objc2::rc::autoreleasepool;
+    use objc2_app_kit::NSApplication;
+
+    autoreleasepool(|_| {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let app = NSApplication::sharedApplication(mtm);
+        #[allow(deprecated)]
+        app.activateIgnoringOtherApps(true);
+        let windows = app.windows();
+        for index in 0..windows.count() {
+            let window = windows.objectAtIndex(index);
+            if window.title().to_string() == title {
+                // `activate…` alone isn't enough for an accessory app on
+                // recent macOS: order the window up regardless, then make it
+                // key so typing goes to it.
+                window.orderFrontRegardless();
+                window.makeKeyAndOrderFront(None);
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn focus_window(_title: &str) {}
