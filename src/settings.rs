@@ -27,6 +27,15 @@ pub struct Settings {
     /// resizes the overlay.
     pub window: Option<WindowGeometry>,
     pub hotkeys: HotkeySettings,
+    pub media: MediaSettings,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaSettings {
+    /// The `MediaSource::id` to follow; `None` follows the platform's current
+    /// session.
+    pub preferred_source: Option<String>,
 }
 
 /// Stored in *logical* pixels, not physical. Slint reports geometry in

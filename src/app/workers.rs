@@ -9,20 +9,45 @@ use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
 use crate::lyrics::cache::LyricsCache;
 use crate::lyrics::fetcher::LyricsFetcher;
-use crate::media::{MediaCommand, MediaReader, PlatformReader};
+use crate::media::{MediaCommand, MediaReader, MediaSource, PlatformReader};
 use crate::playback::TrackId;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Polls the platform media session and executes transport commands.
+/// Sent from the UI thread to the media thread.
+#[derive(Clone, Debug)]
+pub enum MediaRequest {
+    Command(MediaCommand),
+    /// Follow this source (`None` = the platform's current session).
+    SelectSource(Option<String>),
+}
+
+/// Polls the platform media session and executes transport commands. The
+/// list of available sources goes out on `sources_tx`, only when it changes.
 ///
 /// Commands run on this same thread rather than the UI thread: platform
 /// readers may rely on thread-affine APIs and some commands can block briefly,
 /// so this keeps the card responsive.
-pub fn spawn_media(np_tx: Sender<NowPlaying>, cmd_rx: Receiver<MediaCommand>) {
+pub fn spawn_media(
+    np_tx: Sender<NowPlaying>,
+    sources_tx: Sender<Vec<MediaSource>>,
+    req_rx: Receiver<MediaRequest>,
+) {
     thread::spawn(move || {
         let mut reader = PlatformReader::new();
+        let mut last_sources: Option<Vec<MediaSource>> = None;
         loop {
+            match reader.sources() {
+                Ok(sources) if last_sources.as_ref() != Some(&sources) => {
+                    if sources_tx.send(sources.clone()).is_err() {
+                        break;
+                    }
+                    last_sources = Some(sources);
+                }
+                Ok(_) => {}
+                Err(e) => crate::log!("media sources error: {e}"),
+            }
+
             match reader.poll() {
                 Ok(Some(np)) => {
                     if np_tx.send(np).is_err() {
@@ -37,11 +62,15 @@ pub fn spawn_media(np_tx: Sender<NowPlaying>, cmd_rx: Receiver<MediaCommand>) {
             // arrives — so a button press acts immediately instead of waiting
             // out the rest of the tick, and the poll right after it refreshes
             // the card with the result.
-            match cmd_rx.recv_timeout(POLL_INTERVAL) {
-                Ok(command) => {
+            match req_rx.recv_timeout(POLL_INTERVAL) {
+                Ok(MediaRequest::Command(command)) => {
                     if let Err(e) = reader.execute(command) {
                         crate::log!("media command {command:?} failed: {e}");
                     }
+                }
+                Ok(MediaRequest::SelectSource(id)) => {
+                    crate::log!("media: following source {id:?}");
+                    reader.set_preferred_source(id);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,

@@ -3,24 +3,46 @@ use std::time::{Duration, Instant};
 
 use anyhow::bail;
 use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
 };
 use windows_future::{AsyncStatus, IAsyncOperation};
 
 use crate::domain::NowPlaying;
-use crate::media::{MediaCommand, MediaReader};
+use crate::media::{MediaCommand, MediaReader, MediaSource};
 
-/// Zero-field marker: the GSMTC COM handles it touches are `!Send` (no explicit
-/// `Send`/`Sync` impl for the generated interface wrapper types), so nothing from
-/// a `poll()` call may be stored on `self` across calls — every handle is
-/// requested fresh and dropped before returning.
+/// The GSMTC COM handles it touches are `!Send` (no explicit `Send`/`Sync`
+/// impl for the generated interface wrapper types), so nothing from a `poll()`
+/// call may be stored on `self` across calls — every handle is requested fresh
+/// and dropped before returning. Only plain data (the preferred source's AUMID)
+/// lives on `self`.
 #[derive(Default)]
-pub struct GsmtcReader;
+pub struct GsmtcReader {
+    preferred: Option<String>,
+}
 
 impl GsmtcReader {
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    /// The preferred source's session if it is running, otherwise whatever
+    /// Windows considers current.
+    fn session(&self, manager: &SessionManager) -> Option<Session> {
+        if let Some(preferred) = &self.preferred
+            && let Ok(sessions) = manager.GetSessions()
+        {
+            let found = sessions.into_iter().find(|session| {
+                session
+                    .SourceAppUserModelId()
+                    .is_ok_and(|id| id == preferred.as_str())
+            });
+            if found.is_some() {
+                return found;
+            }
+        }
+        manager.GetCurrentSession().ok()
     }
 }
 
@@ -28,9 +50,8 @@ impl MediaReader for GsmtcReader {
     fn poll(&mut self) -> anyhow::Result<Option<NowPlaying>> {
         let manager = wait(SessionManager::RequestAsync()?)?;
 
-        let session = match manager.GetCurrentSession() {
-            Ok(session) => session,
-            Err(_) => return Ok(None),
+        let Some(session) = self.session(&manager) else {
+            return Ok(None);
         };
 
         let props = wait(session.TryGetMediaPropertiesAsync()?)?;
@@ -63,9 +84,8 @@ impl MediaReader for GsmtcReader {
     fn execute(&mut self, command: MediaCommand) -> anyhow::Result<()> {
         let manager = wait(SessionManager::RequestAsync()?)?;
 
-        let session = match manager.GetCurrentSession() {
-            Ok(session) => session,
-            Err(_) => return Ok(()),
+        let Some(session) = self.session(&manager) else {
+            return Ok(());
         };
 
         let accepted = match command {
@@ -84,6 +104,53 @@ impl MediaReader for GsmtcReader {
             crate::log!("media: source declined {command:?}");
         }
         Ok(())
+    }
+
+    fn sources(&mut self) -> anyhow::Result<Vec<MediaSource>> {
+        let manager = wait(SessionManager::RequestAsync()?)?;
+        let mut sources: Vec<MediaSource> = Vec::new();
+        for session in manager.GetSessions()? {
+            let id = session.SourceAppUserModelId()?.to_string();
+            // One app can expose several sessions (e.g. two browser tabs);
+            // they share an AUMID, so they're one source here.
+            if !sources.iter().any(|source| source.id == id) {
+                sources.push(MediaSource {
+                    name: display_name(&id),
+                    id,
+                });
+            }
+        }
+        Ok(sources)
+    }
+
+    fn set_preferred_source(&mut self, id: Option<String>) {
+        self.preferred = id;
+    }
+}
+
+/// Turns an AUMID into something fit for a menu. Desktop apps report their
+/// executable (`Spotify.exe`), packaged apps `Publisher.App_hash!AppId`, and a
+/// few browsers an opaque ID that is only recognisable from a lookup table.
+fn display_name(aumid: &str) -> String {
+    let known = [
+        ("308046B0AF4A39CB", "Firefox"),
+        ("MSEdge", "Microsoft Edge"),
+        ("Chrome", "Google Chrome"),
+    ];
+    if let Some((_, name)) = known.iter().find(|(id, _)| aumid.eq_ignore_ascii_case(id)) {
+        return (*name).to_string();
+    }
+
+    let app = aumid.rsplit('!').next().unwrap_or(aumid);
+    let app = app.rsplit(['\\', '/']).next().unwrap_or(app);
+    let app = app
+        .strip_suffix(".exe")
+        .or_else(|| app.strip_suffix(".EXE"))
+        .unwrap_or(app);
+    if app.is_empty() {
+        aumid.to_string()
+    } else {
+        app.to_string()
     }
 }
 
@@ -125,5 +192,20 @@ fn wait<T: windows::core::RuntimeType + 'static>(op: IAsyncOperation<T>) -> anyh
             }
             _ => thread::sleep(Duration::from_millis(10)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::display_name;
+
+    #[test]
+    fn display_names() {
+        assert_eq!(display_name("Spotify.exe"), "Spotify");
+        assert_eq!(display_name("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), "Spotify");
+        assert_eq!(display_name("308046B0AF4A39CB"), "Firefox");
+        assert_eq!(display_name("MSEdge"), "Microsoft Edge");
+        assert_eq!(display_name(r"C:\Program Files\VLC\vlc.exe"), "vlc");
+        assert_eq!(display_name("Chrome"), "Google Chrome");
     }
 }

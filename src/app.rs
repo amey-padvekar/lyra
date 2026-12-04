@@ -6,6 +6,8 @@
 mod system;
 mod workers;
 
+use workers::MediaRequest;
+
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -13,7 +15,7 @@ use slint::ComponentHandle;
 
 use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
-use crate::media::MediaCommand;
+use crate::media::MediaSource;
 use crate::overlay::{OverlayPresenter, OverlayWindow};
 use crate::playback::{PlaybackController, TrackId};
 use crate::settings::{Settings, SettingsStore};
@@ -36,14 +38,23 @@ pub fn run() {
     };
 
     let (np_tx, np_rx) = mpsc::channel::<NowPlaying>();
-    let (cmd_tx, cmd_rx) = mpsc::channel::<MediaCommand>();
+    let (media_tx, media_rx) = mpsc::channel::<MediaRequest>();
+    let (sources_tx, sources_rx) = mpsc::channel::<Vec<MediaSource>>();
     let (lyrics_req_tx, lyrics_req_rx) = mpsc::channel::<TrackId>();
     let (lyrics_res_tx, lyrics_res_rx) = mpsc::channel::<(TrackId, Vec<LyricLine>)>();
     let (seek_tx, seek_rx) = mpsc::channel::<f32>();
 
-    workers::spawn_media(np_tx, cmd_rx);
+    // Before the worker starts polling, so the first poll already follows the
+    // saved source.
+    let mut selected_source = settings.media.preferred_source.clone();
+    let _ = media_tx.send(MediaRequest::SelectSource(selected_source.clone()));
+    workers::spawn_media(np_tx, sources_tx, media_rx);
     workers::spawn_lyrics(lyrics_req_rx, lyrics_res_tx);
 
+    // The overlay keeps its own handle for geometry; this one records the
+    // source preference. Both go through read-modify-write, so neither
+    // clobbers the other's fields.
+    let source_store = SettingsStore::new().ok();
     let overlay = match OverlayWindow::new(settings.window, store) {
         Ok(overlay) => overlay,
         Err(e) => {
@@ -56,9 +67,9 @@ pub fn run() {
     // Cloned before the transport handler takes ownership: seeks and hotkey
     // transports travel the same channel to the same media thread, just from
     // the frame loop.
-    let frame_cmd_tx = cmd_tx.clone();
+    let frame_tx = media_tx.clone();
     overlay.on_media_command(move |command| {
-        if cmd_tx.send(command).is_err() {
+        if media_tx.send(MediaRequest::Command(command)).is_err() {
             crate::log!("media thread is gone, dropping {command:?}");
         }
     });
@@ -75,6 +86,8 @@ pub fn run() {
     let system = system::SystemEvents::new(&settings.hotkeys);
     let mut playback = PlaybackController::new();
     let mut presenter = OverlayPresenter::new(weak.clone());
+    let mut sources: Vec<MediaSource> = Vec::new();
+    system.show_sources(&sources, selected_source.as_deref());
 
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, FRAME_INTERVAL, move || {
@@ -103,9 +116,31 @@ pub fn run() {
         }
         for command in requests.media_commands {
             crate::log!("hotkey: {command:?}");
-            if frame_cmd_tx.send(command).is_err() {
+            if frame_tx.send(MediaRequest::Command(command)).is_err() {
                 crate::log!("media thread is gone, dropping {command:?}");
             }
+        }
+
+        let mut sources_changed = false;
+        if let Some(latest) = sources_rx.try_iter().last() {
+            let names: Vec<_> = latest.iter().map(|s| format!("{} ({})", s.name, s.id)).collect();
+            crate::log!("media sources: [{}]", names.join(", "));
+            sources = latest;
+            sources_changed = true;
+        }
+        if let Some(choice) = requests.select_source {
+            crate::log!("source selected from tray: {choice:?}");
+            let _ = frame_tx.send(MediaRequest::SelectSource(choice.clone()));
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.media.preferred_source = choice.clone())
+            {
+                crate::log!("could not save source preference: {e}");
+            }
+            selected_source = choice;
+            sources_changed = true;
+        }
+        if sources_changed {
+            system.show_sources(&sources, selected_source.as_deref());
         }
 
         while let Ok(np) = np_rx.try_recv() {
@@ -124,7 +159,7 @@ pub fn run() {
         // frame is already superseded.
         if let Some(fraction) = seek_rx.try_iter().last()
             && let Some(command) = playback.seek_to_fraction(fraction, now)
-            && frame_cmd_tx.send(command).is_err()
+            && frame_tx.send(MediaRequest::Command(command)).is_err()
         {
             crate::log!("media thread is gone, dropping seek");
         }

@@ -4,22 +4,32 @@
 //! the event loop deliberately outlives a hidden window (see
 //! `OverlayWindow::run`). Without this, the only way out is Task Manager.
 
-use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+
+use crate::media::MediaSource;
 
 const SHOW_HIDE_ID: &str = "lyra.show-hide";
 const QUIT_ID: &str = "lyra.quit";
+const SOURCE_AUTO_ID: &str = "lyra.source-auto";
+/// Followed by the source's id. A prefix rather than a lookup table, so a
+/// click on a stale menu (rebuilt between open and click) still names the
+/// source it showed.
+const SOURCE_PREFIX: &str = "lyra.source:";
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrayCommand {
     ToggleVisibility,
     Quit,
+    /// `None` = follow the platform's current session.
+    SelectSource(Option<String>),
 }
 
 pub struct Tray {
     /// Dropping the `TrayIcon` removes it from the notification area, so it
     /// has to outlive the event loop even though nothing reads it again.
     _icon: TrayIcon,
+    sources_menu: Submenu,
 }
 
 impl Tray {
@@ -27,9 +37,14 @@ impl Tray {
     /// is backed by a window that only receives its messages while that
     /// thread's message loop is pumped.
     pub fn new() -> anyhow::Result<Self> {
+        // Disabled until a platform reports more than nothing to choose from.
+        let sources_menu = Submenu::new("Source", false);
+
         let menu = Menu::new();
         menu.append_items(&[
             &MenuItem::with_id(SHOW_HIDE_ID, "Show / hide", true, None),
+            &sources_menu,
+            &PredefinedMenuItem::separator(),
             &MenuItem::with_id(QUIT_ID, "Quit Lyra", true, None),
         ])?;
 
@@ -39,20 +54,78 @@ impl Tray {
             .with_tooltip("Lyra")
             .build()?;
 
-        Ok(Self { _icon: icon })
+        Ok(Self {
+            _icon: icon,
+            sources_menu,
+        })
     }
 
-    /// Non-blocking; returns the last command seen this tick.
-    pub fn poll(&self) -> Option<TrayCommand> {
-        let mut command = None;
+    /// Rebuilds the "Source" submenu: "Automatic" plus one entry per source,
+    /// with a check on `selected`. A preferred source that isn't running is
+    /// still listed (greyed out), so the user can see what Lyra is waiting for.
+    pub fn set_sources(&self, sources: &[MediaSource], selected: Option<&str>) {
+        while self.sources_menu.remove_at(0).is_some() {}
+
+        let auto = CheckMenuItem::with_id(
+            SOURCE_AUTO_ID,
+            "Automatic (system current)",
+            true,
+            selected.is_none(),
+            None,
+        );
+        let _ = self.sources_menu.append(&auto);
+        if !sources.is_empty() || selected.is_some() {
+            let _ = self.sources_menu.append(&PredefinedMenuItem::separator());
+        }
+
+        for source in sources {
+            let item = CheckMenuItem::with_id(
+                format!("{SOURCE_PREFIX}{}", source.id),
+                &source.name,
+                true,
+                selected == Some(source.id.as_str()),
+                None,
+            );
+            let _ = self.sources_menu.append(&item);
+        }
+
+        if let Some(selected) = selected
+            && !sources.iter().any(|source| source.id == selected)
+        {
+            let item = CheckMenuItem::with_id(
+                format!("{SOURCE_PREFIX}{selected}"),
+                format!("{selected} (not running)"),
+                false,
+                true,
+                None,
+            );
+            let _ = self.sources_menu.append(&item);
+        }
+
+        self.sources_menu
+            .set_enabled(!sources.is_empty() || selected.is_some());
+    }
+
+    /// Non-blocking; returns every command seen since the last call.
+    pub fn poll(&self) -> Vec<TrayCommand> {
+        let mut commands = Vec::new();
         while let Ok(event) = MenuEvent::receiver().try_recv() {
-            if event.id == QUIT_ID {
-                command = Some(TrayCommand::Quit);
-            } else if event.id == SHOW_HIDE_ID {
-                command = Some(TrayCommand::ToggleVisibility);
+            if let Some(command) = command_for(event.id.as_ref()) {
+                commands.push(command);
             }
         }
-        command
+        commands
+    }
+}
+
+fn command_for(id: &str) -> Option<TrayCommand> {
+    match id {
+        QUIT_ID => Some(TrayCommand::Quit),
+        SHOW_HIDE_ID => Some(TrayCommand::ToggleVisibility),
+        SOURCE_AUTO_ID => Some(TrayCommand::SelectSource(None)),
+        _ => id
+            .strip_prefix(SOURCE_PREFIX)
+            .map(|source| TrayCommand::SelectSource(Some(source.to_string()))),
     }
 }
 
@@ -77,4 +150,21 @@ fn app_icon() -> Result<Icon, tray_icon::BadIcon> {
     }
 
     Icon::from_rgba(rgba, SIZE, SIZE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_menu_ids_to_commands() {
+        assert_eq!(command_for(QUIT_ID), Some(TrayCommand::Quit));
+        assert_eq!(command_for(SHOW_HIDE_ID), Some(TrayCommand::ToggleVisibility));
+        assert_eq!(command_for(SOURCE_AUTO_ID), Some(TrayCommand::SelectSource(None)));
+        assert_eq!(
+            command_for("lyra.source:Spotify.exe"),
+            Some(TrayCommand::SelectSource(Some("Spotify.exe".into())))
+        );
+        assert_eq!(command_for("something.else"), None);
+    }
 }
