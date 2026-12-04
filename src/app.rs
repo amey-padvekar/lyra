@@ -6,7 +6,7 @@
 mod system;
 mod workers;
 
-use workers::MediaRequest;
+use workers::{LyricsRequest, MediaRequest};
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -43,7 +43,7 @@ pub fn run() {
     let (np_tx, np_rx) = mpsc::channel::<NowPlaying>();
     let (media_tx, media_rx) = mpsc::channel::<MediaRequest>();
     let (sources_tx, sources_rx) = mpsc::channel::<Vec<MediaSource>>();
-    let (lyrics_req_tx, lyrics_req_rx) = mpsc::channel::<TrackId>();
+    let (lyrics_req_tx, lyrics_req_rx) = mpsc::channel::<LyricsRequest>();
     let (lyrics_res_tx, lyrics_res_rx) = mpsc::channel::<(TrackId, Vec<LyricLine>)>();
     let (seek_tx, seek_rx) = mpsc::channel::<f32>();
 
@@ -134,7 +134,8 @@ pub fn run() {
         }
     });
 
-    let system = system::SystemEvents::new(&settings.hotkeys);
+    let mut provider_order = settings.lyrics.provider_order;
+    let system = system::SystemEvents::new(&settings.hotkeys, provider_order);
     let mut playback = PlaybackController::new();
     playback.set_saved_offsets(settings.lyrics.offsets.clone());
     let mut shown_offset = 0;
@@ -203,7 +204,11 @@ pub fn run() {
 
         while let Ok(np) = np_rx.try_recv() {
             if let Some(track_id) = playback.on_now_playing(np) {
-                let _ = lyrics_req_tx.send(track_id);
+                let _ = lyrics_req_tx.send(LyricsRequest {
+                    track: track_id,
+                    order: provider_order,
+                    refresh: false,
+                });
             }
         }
 
@@ -212,6 +217,28 @@ pub fn run() {
         }
 
         let now = Instant::now();
+
+        if let Some(order) = requests.lyrics_order
+            && order != provider_order
+        {
+            crate::log!("lyrics sources: {}", order.label());
+            provider_order = order;
+            system.show_provider_order(order);
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.lyrics.provider_order = order)
+            {
+                crate::log!("could not save lyrics sources: {e}");
+            }
+            // Ask again for the playing song, past the cache, so the change
+            // shows now rather than on the next song.
+            if let Some(track) = playback.current_track() {
+                let _ = lyrics_req_tx.send(LyricsRequest {
+                    track: track.clone(),
+                    order,
+                    refresh: true,
+                });
+            }
+        }
 
         for change in requests.lyrics_timing {
             if let Some((key, offset)) = playback.change_offset(change, now)

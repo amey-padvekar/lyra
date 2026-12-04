@@ -7,6 +7,7 @@
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
+use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::MediaSource;
 use crate::playback::{OFFSET_STEP_MS, OffsetChange};
 
@@ -16,6 +17,8 @@ const STARTUP_ID: &str = "lyra.startup";
 const LYRICS_EARLIER_ID: &str = "lyra.lyrics-earlier";
 const LYRICS_LATER_ID: &str = "lyra.lyrics-later";
 const LYRICS_RESET_ID: &str = "lyra.lyrics-reset";
+/// Followed by the order's index in `ProviderOrder::ALL`.
+const LYRICS_ORDER_PREFIX: &str = "lyra.lyrics-order:";
 const QUIT_ID: &str = "lyra.quit";
 const SOURCE_AUTO_ID: &str = "lyra.source-auto";
 /// Followed by the source's id. A prefix rather than a lookup table, so a
@@ -30,6 +33,7 @@ pub enum TrayCommand {
     /// Only offered where `Tray::new` got a startup state (Windows).
     ToggleRunOnStartup,
     LyricsTiming(OffsetChange),
+    LyricsOrder(ProviderOrder),
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -42,6 +46,8 @@ pub struct Tray {
     sources_menu: Submenu,
     /// "Reset timing", which also shows the playing song's current offset.
     lyrics_reset: MenuItem,
+    /// One check item per `ProviderOrder::ALL` entry, in that order.
+    order_items: Vec<CheckMenuItem>,
     /// "Run on startup", present only where the platform supports it.
     startup_item: Option<CheckMenuItem>,
 }
@@ -53,7 +59,7 @@ impl Tray {
     ///
     /// `run_on_startup` is the current state of the "Run on startup" check, or
     /// `None` to leave the item out (platforms without it).
-    pub fn new(run_on_startup: Option<bool>) -> anyhow::Result<Self> {
+    pub fn new(run_on_startup: Option<bool>, order: ProviderOrder) -> anyhow::Result<Self> {
         // Disabled until a platform reports more than nothing to choose from.
         let sources_menu = Submenu::new("Source", false);
         let startup_item = run_on_startup
@@ -61,11 +67,24 @@ impl Tray {
 
         let step = format_step();
         let lyrics_reset = MenuItem::with_id(LYRICS_RESET_ID, reset_label(0), false, None);
+        let order_items: Vec<CheckMenuItem> = ProviderOrder::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, o)| {
+                CheckMenuItem::with_id(format!("{LYRICS_ORDER_PREFIX}{i}"), o.label(), true, *o == order, None)
+            })
+            .collect();
+        let order_menu = Submenu::new("Lyrics sources", true);
+        for item in &order_items {
+            order_menu.append(item)?;
+        }
         let lyrics_menu = Submenu::new("Lyrics", true);
         lyrics_menu.append_items(&[
             &MenuItem::with_id(LYRICS_EARLIER_ID, format!("Earlier by {step} s"), true, None),
             &MenuItem::with_id(LYRICS_LATER_ID, format!("Later by {step} s"), true, None),
             &lyrics_reset,
+            &PredefinedMenuItem::separator(),
+            &order_menu,
         ])?;
 
         let menu = Menu::new();
@@ -91,8 +110,16 @@ impl Tray {
             _icon: icon,
             sources_menu,
             lyrics_reset,
+            order_items,
             startup_item,
         })
+    }
+
+    /// Moves the check mark in "Lyrics sources" to `order`.
+    pub fn set_provider_order(&self, order: ProviderOrder) {
+        for (item, o) in self.order_items.iter().zip(ProviderOrder::ALL) {
+            item.set_checked(o == order);
+        }
     }
 
     /// Shows the playing song's timing offset on "Reset timing", greyed out
@@ -177,9 +204,14 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         LYRICS_LATER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Later)),
         LYRICS_RESET_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Reset)),
         SOURCE_AUTO_ID => Some(TrayCommand::SelectSource(None)),
-        _ => id
-            .strip_prefix(SOURCE_PREFIX)
-            .map(|source| TrayCommand::SelectSource(Some(source.to_string()))),
+        _ => {
+            if let Some(index) = id.strip_prefix(LYRICS_ORDER_PREFIX) {
+                let order = index.parse::<usize>().ok().and_then(|i| ProviderOrder::ALL.get(i));
+                return order.map(|o| TrayCommand::LyricsOrder(*o));
+            }
+            id.strip_prefix(SOURCE_PREFIX)
+                .map(|source| TrayCommand::SelectSource(Some(source.to_string())))
+        }
     }
 }
 
@@ -236,6 +268,11 @@ mod tests {
             Some(TrayCommand::LyricsTiming(OffsetChange::Reset))
         );
         assert_eq!(reset_label(-1_500), "Reset timing (now 1.5 s later)");
+        assert_eq!(
+            command_for("lyra.lyrics-order:2"),
+            Some(TrayCommand::LyricsOrder(ProviderOrder::LrclibOnly))
+        );
+        assert_eq!(command_for("lyra.lyrics-order:9"), None);
         assert_eq!(command_for(SOURCE_AUTO_ID), Some(TrayCommand::SelectSource(None)));
         assert_eq!(
             command_for("lyra.source:Spotify.exe"),

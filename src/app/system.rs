@@ -3,6 +3,7 @@
 //! so the frame loop asks a single question per tick.
 
 use crate::hotkey::{HotkeyAction, HotkeyManager};
+use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::{MediaCommand, MediaSource};
 use crate::playback::OffsetChange;
 use crate::settings::HotkeySettings;
@@ -25,6 +26,8 @@ pub struct SystemRequests {
     pub select_source: Option<Option<String>>,
     /// Lyrics timing changes from the tray or hotkeys, in order.
     pub lyrics_timing: Vec<OffsetChange>,
+    /// A lyrics provider order picked from the tray.
+    pub lyrics_order: Option<ProviderOrder>,
 }
 
 /// Must be created on the UI event loop's thread, and kept alive for the
@@ -36,7 +39,7 @@ pub struct SystemEvents {
 }
 
 impl SystemEvents {
-    pub fn new(hotkey_settings: &HotkeySettings) -> Self {
+    pub fn new(hotkey_settings: &HotkeySettings, order: ProviderOrder) -> Self {
         let hotkeys = match HotkeyManager::new(hotkey_settings) {
             Ok(hotkeys) => Some(hotkeys),
             Err(e) => {
@@ -46,7 +49,7 @@ impl SystemEvents {
         };
         Self {
             hotkeys,
-            tray: create_tray(),
+            tray: create_tray(order),
         }
     }
 
@@ -66,6 +69,16 @@ impl SystemEvents {
         requests
     }
 
+    /// Moves the tray's "Lyrics sources" check to `order`.
+    pub fn show_provider_order(&self, order: ProviderOrder) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_provider_order(order);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = order;
+    }
+
     /// Shows the playing song's timing offset in the tray.
     pub fn show_lyrics_offset(&self, offset_ms: i64) {
         #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
@@ -83,10 +96,10 @@ impl SystemEvents {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-fn create_tray() -> Option<TrayHandle> {
+fn create_tray(order: ProviderOrder) -> Option<TrayHandle> {
     // This is the only way to quit, so failing to create it is worth shouting
     // about.
-    match Tray::new(run_on_startup()) {
+    match Tray::new(run_on_startup(), order) {
         Ok(tray) => Some(tray),
         Err(e) => {
             crate::log!("could not create tray icon — no way to quit from the UI: {e}");
@@ -96,7 +109,7 @@ fn create_tray() -> Option<TrayHandle> {
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-fn create_tray() -> Option<TrayHandle> {
+fn create_tray(_order: ProviderOrder) -> Option<TrayHandle> {
     None
 }
 
@@ -151,6 +164,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             }
             TrayCommand::SelectSource(id) => requests.select_source = Some(id),
             TrayCommand::LyricsTiming(change) => requests.lyrics_timing.push(change),
+            TrayCommand::LyricsOrder(order) => requests.lyrics_order = Some(order),
         }
     }
     requests

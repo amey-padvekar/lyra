@@ -13,6 +13,7 @@ use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
 use crate::cache::AppCache;
+use crate::lyrics::fetcher::ProviderOrder;
 
 const SETTINGS_FILE: &str = "settings.json";
 /// Where window geometry lived before settings existed. Read once to migrate,
@@ -41,6 +42,8 @@ pub struct LyricsSettings {
     /// `playback::offset_key`. A song that was never nudged, or was reset, has
     /// no entry.
     pub offsets: BTreeMap<String, i64>,
+    /// Which lyrics providers are asked, in what order.
+    pub provider_order: ProviderOrder,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

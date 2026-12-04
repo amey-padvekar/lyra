@@ -116,6 +116,11 @@ impl PlaybackController {
         }
     }
 
+    /// The song playing now, as lyrics are looked up by.
+    pub fn current_track(&self) -> Option<&TrackId> {
+        self.current_track.as_ref()
+    }
+
     /// The saved per-song offsets, applied to a song whenever it starts.
     pub fn set_saved_offsets(&mut self, offsets: BTreeMap<String, i64>) {
         self.offsets = offsets;
