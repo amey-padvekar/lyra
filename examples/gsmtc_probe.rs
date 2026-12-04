@@ -8,7 +8,7 @@ fn main() {
     use lyra::media::MediaReader;
     use std::time::Duration;
 
-    let mut reader = GsmtcReader;
+    let mut reader = GsmtcReader::new();
     for _ in 0..10 {
         match reader.poll() {
             Ok(Some(np)) => println!(

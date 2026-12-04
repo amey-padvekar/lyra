@@ -40,6 +40,10 @@ pub struct PlaybackState {
     /// Already folded with "has a real duration": a source with no duration
     /// has no position to seek *to*, whatever it claims about the capability.
     pub can_seek: bool,
+    /// Display name of the app playing, when the platform says.
+    pub source: Option<String>,
+    /// Player volume 0.0–1.0, `None` where unsupported.
+    pub volume: Option<f32>,
     pub line: String,
     pub next_line: String,
     pub position_ms: u64,
@@ -99,6 +103,8 @@ impl PlaybackController {
         self.state.can_next = np.can_next;
         self.state.can_previous = np.can_previous;
         self.state.can_seek = np.can_seek && np.duration_ms > 0;
+        self.state.source.clone_from(&np.source);
+        self.state.volume = np.volume;
 
         self.engine.on_poll(np);
         lyrics_request
@@ -166,6 +172,8 @@ mod tests {
             can_next: true,
             can_previous: false,
             can_seek: true,
+            source: None,
+            volume: None,
         }
     }
 

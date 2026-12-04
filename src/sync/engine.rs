@@ -213,6 +213,8 @@ mod tests {
             can_next: true,
             can_previous: true,
             can_seek: true,
+            source: None,
+            volume: None,
         }
     }
 

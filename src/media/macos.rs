@@ -59,6 +59,8 @@ impl MediaReader for AppleScriptReader {
             can_next: current.can_next,
             can_previous: current.can_previous,
             can_seek: current.can_seek,
+            source: None,
+            volume: None,
         }))
     }
 
@@ -74,6 +76,8 @@ impl MediaReader for AppleScriptReader {
                 SEEK_SECONDS_PLACEHOLDER,
                 &format!("{:.3}", position_ms as f64 / 1_000.0),
             ),
+            // Never offered: `poll` reports `volume: None`.
+            MediaCommand::AdjustVolume { .. } => return Ok(()),
         };
 
         let output = Command::new("osascript")

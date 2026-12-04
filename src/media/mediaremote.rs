@@ -93,6 +93,9 @@ impl MediaRemoteAdapter {
                 "seek".to_string(),
                 format!("{:.3}", position_ms as f64 / 1_000.0),
             ],
+            // No volume API here; Ok rather than Err so `HybridReader` doesn't
+            // retry it through AppleScript, which has none either.
+            MediaCommand::AdjustVolume { .. } => return Ok(()),
         };
         let output = CANDIDATES
             .iter()
@@ -144,6 +147,8 @@ fn parse_payload(payload: &Value, received_at: Instant) -> Option<NowPlaying> {
         // capability information, so this is an assumption, not a report from
         // the source. A source that refuses the seek just snaps back.
         can_seek: true,
+        source: None,
+        volume: None,
     })
 }
 

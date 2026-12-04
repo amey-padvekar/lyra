@@ -172,7 +172,7 @@ fn snap_lyric_rows(
     });
 }
 
-fn format_mmss(ms: u64) -> String {
+pub(super) fn format_mmss(ms: u64) -> String {
     let total_secs = ms / 1_000;
     let minutes = total_secs / 60;
     let seconds = total_secs % 60;

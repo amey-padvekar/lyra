@@ -84,6 +84,21 @@ entries are ignored or migrated cleanly, never crash.
 
 ## Phase 1 — Complete Core Companion
 
+**Status: 🟡 implemented, gate partly verified** (PR #2, branch `phase-1-core`).
+All scope items built; CI (clippy `-D warnings` + tests) green on Windows,
+macOS and Linux.
+
+Verified live on Windows: transport hotkeys (play/pause toggled the player,
+invalid binding skipped); source listing, preferred source followed, absent
+source falls back to current; mini-player opens, renders, saves its own
+geometry, expand/close work; overlay unchanged after the `TransportControls`
+refactor.
+
+Outstanding before the gate passes (needs hardware not available here):
+- MPRIS reader and volume on a real Linux desktop (compiled by CI only).
+- Switching between two simultaneously playing sources via the tray.
+- Mini-player volume controls (only appear where volume is supported, i.e. Linux).
+
 **Scope**
 
 - **Linux MPRIS reader** behind the existing `MediaReader` trait, including

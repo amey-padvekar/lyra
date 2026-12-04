@@ -26,7 +26,18 @@ pub struct Settings {
     /// Window position and size; `None` until the user first moves or
     /// resizes the overlay.
     pub window: Option<WindowGeometry>,
+    /// The mini-player's own position and size.
+    pub mini_player_window: Option<WindowGeometry>,
     pub hotkeys: HotkeySettings,
+    pub media: MediaSettings,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaSettings {
+    /// The `MediaSource::id` to follow; `None` follows the platform's current
+    /// session.
+    pub preferred_source: Option<String>,
 }
 
 /// Stored in *logical* pixels, not physical. Slint reports geometry in
@@ -56,16 +67,35 @@ impl WindowGeometry {
 }
 
 /// Accelerators use `global-hotkey`'s string syntax, e.g. `"Ctrl+Shift+L"`.
+///
+/// The transport bindings default to `""` (disabled): a global hotkey takes
+/// its key combination away from *every* other app, so these are opt-in
+/// rather than silently stealing something like Ctrl+Shift+P from an editor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HotkeySettings {
     pub toggle_overlay: String,
+    /// Show/hide the mini-player; disabled by default like the transports.
+    pub toggle_mini_player: String,
+    pub play_pause: String,
+    pub next: String,
+    pub previous: String,
+    /// Player volume ±5 points; only does anything where the player exposes
+    /// volume (MPRIS on Linux).
+    pub volume_up: String,
+    pub volume_down: String,
 }
 
 impl Default for HotkeySettings {
     fn default() -> Self {
         Self {
             toggle_overlay: DEFAULT_TOGGLE_HOTKEY.to_string(),
+            toggle_mini_player: String::new(),
+            play_pause: String::new(),
+            next: String::new(),
+            previous: String::new(),
+            volume_up: String::new(),
+            volume_down: String::new(),
         }
     }
 }
@@ -115,6 +145,9 @@ impl SettingsStore {
             settings.window = self.legacy_geometry();
         }
         settings.window = settings.window.filter(WindowGeometry::is_sane);
+        settings.mini_player_window = settings
+            .mini_player_window
+            .filter(WindowGeometry::is_sane);
         settings
     }
 
@@ -175,6 +208,23 @@ mod tests {
         std::fs::write(dir.join(SETTINGS_FILE), "{}").unwrap();
         let loaded = SettingsStore::in_dir(&dir).load();
         assert_eq!(loaded.hotkeys.toggle_overlay, DEFAULT_TOGGLE_HOTKEY);
+    }
+
+    #[test]
+    fn transport_hotkeys_are_disabled_by_default() {
+        let hotkeys = HotkeySettings::default();
+        assert!(hotkeys.play_pause.is_empty());
+        assert!(hotkeys.next.is_empty());
+        assert!(hotkeys.previous.is_empty());
+    }
+
+    #[test]
+    fn older_file_without_transport_hotkeys_still_loads() {
+        let dir = temp_dir("older");
+        std::fs::write(dir.join(SETTINGS_FILE), r#"{"hotkeys":{"toggle_overlay":"Alt+L"}}"#).unwrap();
+        let loaded = SettingsStore::in_dir(&dir).load();
+        assert_eq!(loaded.hotkeys.toggle_overlay, "Alt+L");
+        assert!(loaded.hotkeys.play_pause.is_empty());
     }
 
     #[test]
