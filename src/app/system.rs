@@ -1,0 +1,113 @@
+//! OS integration that lives on the UI thread: tray icon, global hotkey, and
+//! (on Unix) the signal handler. Collapsed here into one `SystemEvents` poll
+//! so the frame loop asks a single question per tick.
+
+use crate::hotkey::HotkeyManager;
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+use crate::tray::{Tray, TrayCommand};
+
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+type TrayHandle = Tray;
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+type TrayHandle = ();
+
+#[derive(Default)]
+pub struct SystemRequests {
+    pub quit: bool,
+    pub toggle_overlay: bool,
+}
+
+/// Must be created on the UI event loop's thread, and kept alive for the
+/// app's lifetime: both the tray icon and the hotkey manager are backed by
+/// hidden windows pumped by that loop, and dropping them unregisters them.
+pub struct SystemEvents {
+    hotkeys: Option<HotkeyManager>,
+    tray: Option<TrayHandle>,
+}
+
+impl SystemEvents {
+    pub fn new(toggle_hotkey: &str) -> Self {
+        let hotkeys = match HotkeyManager::new(toggle_hotkey) {
+            Ok(hotkeys) => Some(hotkeys),
+            Err(e) => {
+                crate::log!("could not register global hotkey, toggle disabled: {e}");
+                None
+            }
+        };
+        Self {
+            hotkeys,
+            tray: create_tray(),
+        }
+    }
+
+    /// Non-blocking.
+    pub fn poll(&self) -> SystemRequests {
+        let mut requests = tray_requests(self.tray.as_ref());
+        if self.hotkeys.as_ref().is_some_and(HotkeyManager::poll_toggle) {
+            requests.toggle_overlay = true;
+        }
+        requests
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+fn create_tray() -> Option<TrayHandle> {
+    // This is the only way to quit, so failing to create it is worth shouting
+    // about.
+    match Tray::new() {
+        Ok(tray) => Some(tray),
+        Err(e) => {
+            crate::log!("could not create tray icon — no way to quit from the UI: {e}");
+            None
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+fn create_tray() -> Option<TrayHandle> {
+    None
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
+    let command = tray.and_then(Tray::poll);
+    SystemRequests {
+        quit: matches!(command, Some(TrayCommand::Quit)),
+        toggle_overlay: matches!(command, Some(TrayCommand::ToggleVisibility)),
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+fn tray_requests(_tray: Option<&TrayHandle>) -> SystemRequests {
+    SystemRequests::default()
+}
+
+/// Ctrl-Z (SIGTSTP) merely suspends the process — normal job-control
+/// behaviour, not a hang, and `fg`/SIGCONT resumes it fine. But nothing
+/// otherwise installs a SIGINT/SIGTERM handler, so Ctrl-C or a bare `kill`
+/// hard-kills the process mid-event-loop instead of going through the same
+/// quit path as the tray's "Quit Lyra". `quit_event_loop()` is documented as
+/// callable from any thread, so this runs straight from the watcher thread
+/// rather than bouncing through `invoke_from_event_loop`.
+#[cfg(unix)]
+pub fn install_signal_handler() {
+    use signal_hook::consts::{SIGINT, SIGTERM};
+    use signal_hook::iterator::Signals;
+
+    let mut signals = match Signals::new([SIGINT, SIGTERM]) {
+        Ok(signals) => signals,
+        Err(e) => {
+            crate::log!("could not install signal handler: {e}");
+            return;
+        }
+    };
+    std::thread::spawn(move || {
+        if let Some(signal) = signals.forever().next() {
+            crate::log!("received signal {signal}, quitting");
+            slint::quit_event_loop().ok();
+        }
+    });
+}
+
+#[cfg(not(unix))]
+pub fn install_signal_handler() {}

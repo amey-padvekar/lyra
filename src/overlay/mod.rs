@@ -2,16 +2,16 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
-
-use crate::cache::AppCache;
 use crate::media::MediaCommand;
+use crate::settings::{SettingsStore, WindowGeometry};
 
 slint::include_modules!();
 
+mod presenter;
 mod screen;
 
-const GEOMETRY_CACHE_KEY: &str = "window_geometry.json";
+pub use presenter::OverlayPresenter;
+
 /// How often the geometry watcher samples the window.
 const GEOMETRY_POLL: Duration = Duration::from_millis(250);
 /// Consecutive unchanged samples before a write. Dragging and resizing both
@@ -26,10 +26,15 @@ pub struct OverlayWindow {
 }
 
 impl OverlayWindow {
-    pub fn new() -> Result<Self, slint::PlatformError> {
+    /// `restored` is the last saved geometry (from settings); `store` is where
+    /// geometry changes get written back. Without a store the window still
+    /// works, it just won't remember where it was.
+    pub fn new(
+        restored: Option<WindowGeometry>,
+        store: Option<SettingsStore>,
+    ) -> Result<Self, slint::PlatformError> {
         let window = MainWindow::new()?;
 
-        let restored = load_geometry();
         if let Some(geometry) = restored {
             window
                 .window()
@@ -72,6 +77,7 @@ impl OverlayWindow {
             last_seen: None,
             stable_samples: 0,
             saved: restored,
+            store,
         }));
         watcher.start(slint::TimerMode::Repeated, GEOMETRY_POLL, move || {
             let Some(window) = weak.upgrade() else {
@@ -141,24 +147,11 @@ impl OverlayWindow {
     }
 }
 
-/// Stored in *logical* pixels, not physical. Slint reports geometry in
-/// physical pixels but `set_size` reinterprets what it's given, so a
-/// physical-in/physical-out round-trip multiplies by the scale factor on every
-/// restart — at 125% scaling the window grew 396x260 -> 495x325 -> ... each
-/// launch. Logical units are also the right thing to persist anyway: they keep
-/// the card the same apparent size if it moves to a monitor with different DPI.
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-struct Geometry {
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-}
-
 struct GeometryTracker {
-    last_seen: Option<Geometry>,
+    last_seen: Option<WindowGeometry>,
     stable_samples: u32,
-    saved: Option<Geometry>,
+    saved: Option<WindowGeometry>,
+    store: Option<SettingsStore>,
 }
 
 impl GeometryTracker {
@@ -175,7 +168,7 @@ impl GeometryTracker {
         // Rounded so equality is stable: the physical->logical divide yields
         // fractional values that would otherwise jitter between samples and
         // never settle.
-        let current = Geometry {
+        let current = WindowGeometry {
             x: position.x.round(),
             y: position.y.round(),
             width: size.width.round(),
@@ -194,7 +187,11 @@ impl GeometryTracker {
         self.stable_samples += 1;
         if self.stable_samples == SETTLE_SAMPLES && self.saved != Some(current) {
             self.saved = Some(current);
-            save_geometry(&current);
+            if let Some(store) = &self.store
+                && let Err(e) = store.update(|s| s.window = Some(current))
+            {
+                crate::log!("could not save window geometry: {e}");
+            }
         }
     }
 }
@@ -202,29 +199,4 @@ impl GeometryTracker {
 fn logical_position(window: &MainWindow) -> slint::LogicalPosition {
     let scale = window.window().scale_factor();
     slint::LogicalPosition::from_physical(window.window().position(), scale)
-}
-
-fn load_geometry() -> Option<Geometry> {
-    let cache = AppCache::new().ok()?;
-    let raw = std::fs::read_to_string(cache.path_for(GEOMETRY_CACHE_KEY)).ok()?;
-    let geometry: Geometry = serde_json::from_str(&raw).ok()?;
-    // A zero/negative or non-finite dimension would leave the window
-    // unrecoverable by dragging alone.
-    let sane = geometry.width.is_finite()
-        && geometry.height.is_finite()
-        && geometry.x.is_finite()
-        && geometry.y.is_finite()
-        && geometry.width > 0.0
-        && geometry.height > 0.0;
-    sane.then_some(geometry)
-}
-
-fn save_geometry(geometry: &Geometry) {
-    let Ok(cache) = AppCache::new() else {
-        return;
-    };
-    let Ok(raw) = serde_json::to_string(geometry) else {
-        return;
-    };
-    let _ = std::fs::write(cache.path_for(GEOMETRY_CACHE_KEY), raw);
 }
