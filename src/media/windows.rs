@@ -78,6 +78,12 @@ impl MediaReader for GsmtcReader {
             can_next: controls.IsNextEnabled()?,
             can_previous: controls.IsPreviousEnabled()?,
             can_seek: controls.IsPlaybackPositionEnabled()?,
+            source: session
+                .SourceAppUserModelId()
+                .ok()
+                .map(|id| display_name(&id.to_string())),
+            // GSMTC exposes no per-session volume.
+            volume: None,
         }))
     }
 
@@ -89,6 +95,7 @@ impl MediaReader for GsmtcReader {
         };
 
         let accepted = match command {
+            MediaCommand::AdjustVolume { .. } => return Ok(()),
             MediaCommand::TogglePlayPause => wait(session.TryTogglePlayPauseAsync()?)?,
             MediaCommand::Next => wait(session.TrySkipNextAsync()?)?,
             MediaCommand::Previous => wait(session.TrySkipPreviousAsync()?)?,

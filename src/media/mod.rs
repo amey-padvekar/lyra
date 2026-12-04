@@ -16,6 +16,9 @@ pub enum MediaCommand {
     /// Jump to an absolute position in the current track. Only sent when the
     /// source reports `NowPlaying::can_seek`.
     Seek { position_ms: u64 },
+    /// Nudge the player's volume by this many percentage points (clamped to
+    /// 0–100). Only honoured where `NowPlaying::volume` is `Some`.
+    AdjustVolume { delta_percent: i8 },
 }
 
 /// One app exposing a media session — e.g. Spotify and a browser tab playing

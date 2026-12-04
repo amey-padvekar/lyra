@@ -10,6 +10,7 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use crate::media::MediaSource;
 
 const SHOW_HIDE_ID: &str = "lyra.show-hide";
+const MINI_PLAYER_ID: &str = "lyra.mini-player";
 const QUIT_ID: &str = "lyra.quit";
 const SOURCE_AUTO_ID: &str = "lyra.source-auto";
 /// Followed by the source's id. A prefix rather than a lookup table, so a
@@ -20,6 +21,7 @@ const SOURCE_PREFIX: &str = "lyra.source:";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrayCommand {
     ToggleVisibility,
+    ToggleMiniPlayer,
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -42,7 +44,8 @@ impl Tray {
 
         let menu = Menu::new();
         menu.append_items(&[
-            &MenuItem::with_id(SHOW_HIDE_ID, "Show / hide", true, None),
+            &MenuItem::with_id(SHOW_HIDE_ID, "Show / hide lyrics", true, None),
+            &MenuItem::with_id(MINI_PLAYER_ID, "Mini player", true, None),
             &sources_menu,
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id(QUIT_ID, "Quit Lyra", true, None),
@@ -122,6 +125,7 @@ fn command_for(id: &str) -> Option<TrayCommand> {
     match id {
         QUIT_ID => Some(TrayCommand::Quit),
         SHOW_HIDE_ID => Some(TrayCommand::ToggleVisibility),
+        MINI_PLAYER_ID => Some(TrayCommand::ToggleMiniPlayer),
         SOURCE_AUTO_ID => Some(TrayCommand::SelectSource(None)),
         _ => id
             .strip_prefix(SOURCE_PREFIX)
@@ -160,6 +164,7 @@ mod tests {
     fn maps_menu_ids_to_commands() {
         assert_eq!(command_for(QUIT_ID), Some(TrayCommand::Quit));
         assert_eq!(command_for(SHOW_HIDE_ID), Some(TrayCommand::ToggleVisibility));
+        assert_eq!(command_for(MINI_PLAYER_ID), Some(TrayCommand::ToggleMiniPlayer));
         assert_eq!(command_for(SOURCE_AUTO_ID), Some(TrayCommand::SelectSource(None)));
         assert_eq!(
             command_for("lyra.source:Spotify.exe"),

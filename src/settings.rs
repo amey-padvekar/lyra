@@ -26,6 +26,8 @@ pub struct Settings {
     /// Window position and size; `None` until the user first moves or
     /// resizes the overlay.
     pub window: Option<WindowGeometry>,
+    /// The mini-player's own position and size.
+    pub mini_player_window: Option<WindowGeometry>,
     pub hotkeys: HotkeySettings,
     pub media: MediaSettings,
 }
@@ -73,18 +75,27 @@ impl WindowGeometry {
 #[serde(default)]
 pub struct HotkeySettings {
     pub toggle_overlay: String,
+    /// Show/hide the mini-player; disabled by default like the transports.
+    pub toggle_mini_player: String,
     pub play_pause: String,
     pub next: String,
     pub previous: String,
+    /// Player volume ±5 points; only does anything where the player exposes
+    /// volume (MPRIS on Linux).
+    pub volume_up: String,
+    pub volume_down: String,
 }
 
 impl Default for HotkeySettings {
     fn default() -> Self {
         Self {
             toggle_overlay: DEFAULT_TOGGLE_HOTKEY.to_string(),
+            toggle_mini_player: String::new(),
             play_pause: String::new(),
             next: String::new(),
             previous: String::new(),
+            volume_up: String::new(),
+            volume_down: String::new(),
         }
     }
 }
@@ -134,6 +145,9 @@ impl SettingsStore {
             settings.window = self.legacy_geometry();
         }
         settings.window = settings.window.filter(WindowGeometry::is_sane);
+        settings.mini_player_window = settings
+            .mini_player_window
+            .filter(WindowGeometry::is_sane);
         settings
     }
 

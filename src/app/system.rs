@@ -17,6 +17,7 @@ type TrayHandle = ();
 pub struct SystemRequests {
     pub quit: bool,
     pub toggle_overlay: bool,
+    pub toggle_mini_player: bool,
     /// Transport commands from global hotkeys, in press order.
     pub media_commands: Vec<MediaCommand>,
     /// A source picked from the tray: `Some(None)` = back to automatic.
@@ -52,6 +53,9 @@ impl SystemEvents {
         for action in self.hotkeys.iter().flat_map(HotkeyManager::poll) {
             match action {
                 HotkeyAction::ToggleOverlay => requests.toggle_overlay = true,
+                HotkeyAction::ToggleMiniPlayer => {
+                    requests.toggle_mini_player = !requests.toggle_mini_player;
+                }
                 HotkeyAction::Media(command) => requests.media_commands.push(command),
             }
         }
@@ -89,6 +93,9 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
         match command {
             TrayCommand::Quit => requests.quit = true,
             TrayCommand::ToggleVisibility => requests.toggle_overlay = !requests.toggle_overlay,
+            TrayCommand::ToggleMiniPlayer => {
+                requests.toggle_mini_player = !requests.toggle_mini_player;
+            }
             TrayCommand::SelectSource(id) => requests.select_source = Some(id),
         }
     }

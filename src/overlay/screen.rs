@@ -5,11 +5,8 @@
 //! unplugged. Combined with a frameless window there is no titlebar to grab,
 //! which would leave the card invisible and unrecoverable.
 
-use crate::overlay::MainWindow;
-
 #[cfg(target_os = "windows")]
-pub fn ensure_on_screen(window: &MainWindow) {
-    use slint::ComponentHandle;
+pub fn ensure_on_screen(window: &slint::Window) {
     use windows::Win32::Foundation::{POINT, RECT};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONULL,
@@ -20,8 +17,8 @@ pub fn ensure_on_screen(window: &MainWindow) {
     // exactly the space the monitor APIs work in — no scale-factor conversion
     // needed, and none of the logical/physical confusion that bit the geometry
     // round-trip.
-    let position = window.window().position();
-    let size = window.window().size();
+    let position = window.position();
+    let size = window.size();
     let rect = RECT {
         left: position.x,
         top: position.y,
@@ -56,13 +53,11 @@ pub fn ensure_on_screen(window: &MainWindow) {
         position.x,
         position.y
     );
-    window
-        .window()
-        .set_position(slint::PhysicalPosition::new(x, y));
+    window.set_position(slint::PhysicalPosition::new(x, y));
 }
 
 #[cfg(target_os = "macos")]
-pub fn ensure_on_screen(_window: &MainWindow) {
+pub fn ensure_on_screen(_window: &slint::Window) {
     configure_macos_window(false);
 }
 
@@ -121,4 +116,4 @@ fn configure_macos_window(order_front: bool) {
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub fn ensure_on_screen(_window: &MainWindow) {}
+pub fn ensure_on_screen(_window: &slint::Window) {}

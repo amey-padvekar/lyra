@@ -7,10 +7,14 @@ use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use crate::media::MediaCommand;
 use crate::settings::{DEFAULT_TOGGLE_HOTKEY, HotkeySettings};
 
+/// Percentage points per volume hotkey press.
+pub const VOLUME_STEP: i8 = 5;
+
 /// What a registered global hotkey asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HotkeyAction {
     ToggleOverlay,
+    ToggleMiniPlayer,
     Media(MediaCommand),
 }
 
@@ -37,10 +41,25 @@ impl HotkeyManager {
         manager.register(toggle)?;
         let mut bindings = vec![(toggle.id, HotkeyAction::ToggleOverlay)];
 
+        let toggle_mini = settings.toggle_mini_player.trim();
+        if !toggle_mini.is_empty() {
+            match HotKey::from_str(toggle_mini)
+                .map_err(anyhow::Error::from)
+                .and_then(|hotkey| {
+                    manager.register(hotkey)?;
+                    Ok(hotkey)
+                }) {
+                Ok(hotkey) => bindings.push((hotkey.id, HotkeyAction::ToggleMiniPlayer)),
+                Err(e) => crate::log!("hotkey {toggle_mini:?} for mini-player not registered: {e}"),
+            }
+        }
+
         let transports = [
             (&settings.play_pause, MediaCommand::TogglePlayPause),
             (&settings.next, MediaCommand::Next),
             (&settings.previous, MediaCommand::Previous),
+            (&settings.volume_up, MediaCommand::AdjustVolume { delta_percent: VOLUME_STEP }),
+            (&settings.volume_down, MediaCommand::AdjustVolume { delta_percent: -VOLUME_STEP }),
         ];
         for (accelerator, command) in transports {
             let accelerator = accelerator.trim();
