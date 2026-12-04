@@ -4,6 +4,7 @@
 
 use crate::hotkey::{HotkeyAction, HotkeyManager};
 use crate::media::{MediaCommand, MediaSource};
+use crate::playback::OffsetChange;
 use crate::settings::HotkeySettings;
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use crate::tray::{Tray, TrayCommand};
@@ -22,6 +23,8 @@ pub struct SystemRequests {
     pub media_commands: Vec<MediaCommand>,
     /// A source picked from the tray: `Some(None)` = back to automatic.
     pub select_source: Option<Option<String>>,
+    /// Lyrics timing changes from the tray or hotkeys, in order.
+    pub lyrics_timing: Vec<OffsetChange>,
 }
 
 /// Must be created on the UI event loop's thread, and kept alive for the
@@ -57,9 +60,20 @@ impl SystemEvents {
                     requests.toggle_mini_player = !requests.toggle_mini_player;
                 }
                 HotkeyAction::Media(command) => requests.media_commands.push(command),
+                HotkeyAction::LyricsTiming(change) => requests.lyrics_timing.push(change),
             }
         }
         requests
+    }
+
+    /// Shows the playing song's timing offset in the tray.
+    pub fn show_lyrics_offset(&self, offset_ms: i64) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_lyrics_offset(offset_ms);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = offset_ms;
     }
 
     /// Refreshes the tray's source list and check mark.
@@ -136,6 +150,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
                 requests.toggle_mini_player = !requests.toggle_mini_player;
             }
             TrayCommand::SelectSource(id) => requests.select_source = Some(id),
+            TrayCommand::LyricsTiming(change) => requests.lyrics_timing.push(change),
         }
     }
     requests

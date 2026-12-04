@@ -308,6 +308,8 @@ export component MainWindow inherits Window {
     in property <string> previous-text;
     // Shown in place of the lyric stack, e.g. for unsynced lyrics.
     in property <string> lyrics-notice;
+    // A brief status ("Lyrics 0.5 s earlier") shown in place of the track info.
+    in property <string> status;
     in property <bool> is-playing;
     in property <bool> can-play-pause;
     in property <bool> can-next;
@@ -377,15 +379,15 @@ export component MainWindow inherits Window {
                         }
                     }
                     Text {
-                        text: track-title;
-                        color: Theme.text-strong;
+                        text: status != "" ? status : track-title;
+                        color: status != "" ? Theme.accent : Theme.text-strong;
                         font-size: 12px;
                         font-weight: 600;
                         vertical-alignment: center;
                         overflow: elide;
                     }
                     Text {
-                        text: track-artist;
+                        text: status != "" ? "for this song" : track-artist;
                         color: Theme.text-muted;
                         font-size: 12px;
                         vertical-alignment: center;
@@ -580,6 +582,8 @@ export component MiniPlayer inherits Window {
     // "Spotify", "Google Chrome", ... or empty when the platform doesn't say.
     in property <string> source-label;
     in property <string> current-line;
+    // A brief status ("Lyrics 0.5 s earlier") shown in place of the lyric.
+    in property <string> status;
     in property <string> elapsed-label;
     in property <string> total-label;
     in property <float> progress;
@@ -713,8 +717,8 @@ export component MiniPlayer inherits Window {
                     // The lyric is what makes this Lyra's mini-player; it gives
                     // way to the volume level for a moment after a scroll.
                     Text {
-                        text: volume-shown ? "Volume  " + volume-label : (current-line == "" ? "♪" : current-line);
-                        color: volume-shown ? Theme.accent : (current-line == "" ? Theme.text-muted : #ffffff);
+                        text: volume-shown ? "Volume  " + volume-label : status != "" ? status : (current-line == "" ? "♪" : current-line);
+                        color: volume-shown || status != "" ? Theme.accent : (current-line == "" ? Theme.text-muted : #ffffff);
                         font-size: 14px;
                         font-weight: 600;
                         overflow: elide;

@@ -5,6 +5,7 @@ use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 
 use crate::media::MediaCommand;
+use crate::playback::OffsetChange;
 use crate::settings::{DEFAULT_TOGGLE_HOTKEY, HotkeySettings};
 
 /// Percentage points per volume hotkey press.
@@ -16,6 +17,7 @@ pub enum HotkeyAction {
     ToggleOverlay,
     ToggleMiniPlayer,
     Media(MediaCommand),
+    LyricsTiming(OffsetChange),
 }
 
 /// Must be constructed on the same thread that runs the UI event loop, and
@@ -54,14 +56,22 @@ impl HotkeyManager {
             }
         }
 
-        let transports = [
-            (&settings.play_pause, MediaCommand::TogglePlayPause),
-            (&settings.next, MediaCommand::Next),
-            (&settings.previous, MediaCommand::Previous),
-            (&settings.volume_up, MediaCommand::AdjustVolume { delta_percent: VOLUME_STEP }),
-            (&settings.volume_down, MediaCommand::AdjustVolume { delta_percent: -VOLUME_STEP }),
+        let optional = [
+            (&settings.play_pause, HotkeyAction::Media(MediaCommand::TogglePlayPause)),
+            (&settings.next, HotkeyAction::Media(MediaCommand::Next)),
+            (&settings.previous, HotkeyAction::Media(MediaCommand::Previous)),
+            (
+                &settings.volume_up,
+                HotkeyAction::Media(MediaCommand::AdjustVolume { delta_percent: VOLUME_STEP }),
+            ),
+            (
+                &settings.volume_down,
+                HotkeyAction::Media(MediaCommand::AdjustVolume { delta_percent: -VOLUME_STEP }),
+            ),
+            (&settings.lyrics_earlier, HotkeyAction::LyricsTiming(OffsetChange::Earlier)),
+            (&settings.lyrics_later, HotkeyAction::LyricsTiming(OffsetChange::Later)),
         ];
-        for (accelerator, command) in transports {
+        for (accelerator, action) in optional {
             let accelerator = accelerator.trim();
             if accelerator.is_empty() {
                 continue;
@@ -73,8 +83,8 @@ impl HotkeyManager {
                     Ok(hotkey)
                 });
             match registered {
-                Ok(hotkey) => bindings.push((hotkey.id, HotkeyAction::Media(command))),
-                Err(e) => crate::log!("hotkey {accelerator:?} for {command:?} not registered: {e}"),
+                Ok(hotkey) => bindings.push((hotkey.id, action)),
+                Err(e) => crate::log!("hotkey {accelerator:?} for {action:?} not registered: {e}"),
             }
         }
 

@@ -26,6 +26,10 @@ pub struct SyncEngine {
     /// been discarded as predating it. Cleared as soon as a poll catches up.
     seek_at: Option<Instant>,
     stale_polls_after_seek: u8,
+    /// How far the lyrics run ahead of the audio, in ms: positive shows each
+    /// line earlier (the `[offset:]` convention of LRC files). Only line
+    /// selection uses it; the reported position stays the player's.
+    offset_ms: i64,
 }
 
 impl SyncEngine {
@@ -39,7 +43,14 @@ impl SyncEngine {
             previous_line: String::new(),
             seek_at: None,
             stale_polls_after_seek: 0,
+            offset_ms: 0,
         }
+    }
+
+    /// See the `offset_ms` field. Kept across track changes, like the lyrics:
+    /// the caller sets it per track.
+    pub fn set_offset_ms(&mut self, offset_ms: i64) {
+        self.offset_ms = offset_ms;
     }
 
     /// Only the caller controls the lyric lines — the engine never clears them
@@ -144,7 +155,7 @@ impl SyncEngine {
 
     pub fn tick(&mut self, now: Instant) -> Option<String> {
         self.last_poll.as_ref()?;
-        let pos = self.interpolate(now);
+        let pos = (self.interpolate(now) as i64 + self.offset_ms).max(0) as u64;
         let active_index = self.lines.iter().rposition(|line| line.time_ms <= pos);
         let next_index = active_index.map_or(0, |i| i + 1);
         self.upcoming_line = self
@@ -490,4 +501,37 @@ mod tests {
         );
         assert_eq!(engine.lines.len(), 3);
     }
+
+    #[test]
+    fn offset_shifts_line_selection_but_not_position() {
+        let now = Instant::now();
+        let mut engine = SyncEngine::new();
+        engine.set_lyrics(vec![
+            LyricLine { time_ms: 0, text: "one".into() },
+            LyricLine { time_ms: 10_000, text: "two".into() },
+        ]);
+        engine.on_poll(NowPlaying {
+            title: "T".into(),
+            artist: "A".into(),
+            duration_ms: 60_000,
+            is_playing: false,
+            position_ms: 9_600,
+            received_at: now,
+            can_play_pause: true,
+            can_next: true,
+            can_previous: true,
+            can_seek: true,
+            source: None,
+            volume: None,
+        });
+        assert_eq!(engine.tick(now).as_deref(), Some("one"));
+
+        engine.set_offset_ms(500);
+        assert_eq!(engine.tick(now).as_deref(), Some("two"));
+        assert_eq!(engine.position_ms(now), 9_600);
+
+        engine.set_offset_ms(-20_000);
+        assert_eq!(engine.tick(now).as_deref(), Some("one"));
+    }
+
 }

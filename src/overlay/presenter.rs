@@ -73,6 +73,9 @@ impl OverlayPresenter {
         if self.shown.source != state.source {
             ui.set_source_label(state.source.as_deref().unwrap_or_default().into());
         }
+        if self.shown.notice != state.notice {
+            ui.set_status(state.notice.as_str().into());
+        }
         ui.set_is_playing(state.is_playing);
         ui.set_can_play_pause(state.can_play_pause);
         ui.set_can_next(state.can_next);

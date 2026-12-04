@@ -6,6 +6,7 @@
 //! source — so every field must default sensibly when missing: an older
 //! settings file has to keep loading after an upgrade.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
@@ -30,6 +31,16 @@ pub struct Settings {
     pub mini_player_window: Option<WindowGeometry>,
     pub hotkeys: HotkeySettings,
     pub media: MediaSettings,
+    pub lyrics: LyricsSettings,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LyricsSettings {
+    /// Per-song timing nudges in ms (positive = lyrics earlier), keyed by
+    /// `playback::offset_key`. A song that was never nudged, or was reset, has
+    /// no entry.
+    pub offsets: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -84,6 +95,9 @@ pub struct HotkeySettings {
     /// volume (MPRIS on Linux).
     pub volume_up: String,
     pub volume_down: String,
+    /// Lyrics timing for the playing song, ±0.5 s per press.
+    pub lyrics_earlier: String,
+    pub lyrics_later: String,
 }
 
 impl Default for HotkeySettings {
@@ -96,6 +110,8 @@ impl Default for HotkeySettings {
             previous: String::new(),
             volume_up: String::new(),
             volume_down: String::new(),
+            lyrics_earlier: String::new(),
+            lyrics_later: String::new(),
         }
     }
 }

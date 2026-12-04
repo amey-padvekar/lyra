@@ -8,10 +8,14 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::media::MediaSource;
+use crate::playback::{OFFSET_STEP_MS, OffsetChange};
 
 const SHOW_HIDE_ID: &str = "lyra.show-hide";
 const MINI_PLAYER_ID: &str = "lyra.mini-player";
 const STARTUP_ID: &str = "lyra.startup";
+const LYRICS_EARLIER_ID: &str = "lyra.lyrics-earlier";
+const LYRICS_LATER_ID: &str = "lyra.lyrics-later";
+const LYRICS_RESET_ID: &str = "lyra.lyrics-reset";
 const QUIT_ID: &str = "lyra.quit";
 const SOURCE_AUTO_ID: &str = "lyra.source-auto";
 /// Followed by the source's id. A prefix rather than a lookup table, so a
@@ -25,6 +29,7 @@ pub enum TrayCommand {
     ToggleMiniPlayer,
     /// Only offered where `Tray::new` got a startup state (Windows).
     ToggleRunOnStartup,
+    LyricsTiming(OffsetChange),
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -35,6 +40,8 @@ pub struct Tray {
     /// has to outlive the event loop even though nothing reads it again.
     _icon: TrayIcon,
     sources_menu: Submenu,
+    /// "Reset timing", which also shows the playing song's current offset.
+    lyrics_reset: MenuItem,
     /// "Run on startup", present only where the platform supports it.
     startup_item: Option<CheckMenuItem>,
 }
@@ -52,11 +59,21 @@ impl Tray {
         let startup_item = run_on_startup
             .map(|checked| CheckMenuItem::with_id(STARTUP_ID, "Run on startup", true, checked, None));
 
+        let step = format_step();
+        let lyrics_reset = MenuItem::with_id(LYRICS_RESET_ID, reset_label(0), false, None);
+        let lyrics_menu = Submenu::new("Lyrics", true);
+        lyrics_menu.append_items(&[
+            &MenuItem::with_id(LYRICS_EARLIER_ID, format!("Earlier by {step} s"), true, None),
+            &MenuItem::with_id(LYRICS_LATER_ID, format!("Later by {step} s"), true, None),
+            &lyrics_reset,
+        ])?;
+
         let menu = Menu::new();
         menu.append_items(&[
             &MenuItem::with_id(SHOW_HIDE_ID, "Show / hide lyrics", true, None),
             &MenuItem::with_id(MINI_PLAYER_ID, "Mini player", true, None),
             &sources_menu,
+            &lyrics_menu,
             &PredefinedMenuItem::separator(),
         ])?;
         if let Some(item) = &startup_item {
@@ -73,8 +90,16 @@ impl Tray {
         Ok(Self {
             _icon: icon,
             sources_menu,
+            lyrics_reset,
             startup_item,
         })
+    }
+
+    /// Shows the playing song's timing offset on "Reset timing", greyed out
+    /// when there is nothing to reset.
+    pub fn set_lyrics_offset(&self, offset_ms: i64) {
+        self.lyrics_reset.set_text(reset_label(offset_ms));
+        self.lyrics_reset.set_enabled(offset_ms != 0);
     }
 
     /// Updates the "Run on startup" check after a toggle.
@@ -148,10 +173,28 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         SHOW_HIDE_ID => Some(TrayCommand::ToggleVisibility),
         MINI_PLAYER_ID => Some(TrayCommand::ToggleMiniPlayer),
         STARTUP_ID => Some(TrayCommand::ToggleRunOnStartup),
+        LYRICS_EARLIER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Earlier)),
+        LYRICS_LATER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Later)),
+        LYRICS_RESET_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Reset)),
         SOURCE_AUTO_ID => Some(TrayCommand::SelectSource(None)),
         _ => id
             .strip_prefix(SOURCE_PREFIX)
             .map(|source| TrayCommand::SelectSource(Some(source.to_string()))),
+    }
+}
+
+fn format_step() -> String {
+    format!("{:.1}", OFFSET_STEP_MS as f64 / 1_000.0)
+}
+
+/// "Reset timing", plus the current offset when there is one:
+/// "Reset timing (now 0.5 s earlier)".
+fn reset_label(offset_ms: i64) -> String {
+    let seconds = format!("{:.1}", offset_ms.abs() as f64 / 1_000.0);
+    match offset_ms.signum() {
+        1 => format!("Reset timing (now {seconds} s earlier)"),
+        -1 => format!("Reset timing (now {seconds} s later)"),
+        _ => "Reset timing".to_string(),
     }
 }
 
@@ -188,6 +231,11 @@ mod tests {
         assert_eq!(command_for(SHOW_HIDE_ID), Some(TrayCommand::ToggleVisibility));
         assert_eq!(command_for(MINI_PLAYER_ID), Some(TrayCommand::ToggleMiniPlayer));
         assert_eq!(command_for(STARTUP_ID), Some(TrayCommand::ToggleRunOnStartup));
+        assert_eq!(
+            command_for(LYRICS_RESET_ID),
+            Some(TrayCommand::LyricsTiming(OffsetChange::Reset))
+        );
+        assert_eq!(reset_label(-1_500), "Reset timing (now 1.5 s later)");
         assert_eq!(command_for(SOURCE_AUTO_ID), Some(TrayCommand::SelectSource(None)));
         assert_eq!(
             command_for("lyra.source:Spotify.exe"),

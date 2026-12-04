@@ -168,6 +168,9 @@ impl MiniPlayerPresenter {
                     .into(),
             );
         }
+        if first || shown.notice != state.notice {
+            ui.set_status(state.notice.as_str().into());
+        }
         if first || shown.line != state.line {
             // Unsynced lyrics are the whole song in one line; show the note.
             let line = if super::presenter::is_unsynced(&state.line) { "" } else { &state.line };

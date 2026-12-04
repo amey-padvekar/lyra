@@ -55,7 +55,7 @@ pub fn run() {
     workers::spawn_lyrics(lyrics_req_rx, lyrics_res_tx);
 
     // The overlay keeps its own handle for geometry; this one records the
-    // source preference. Both go through read-modify-write, so neither
+    // source preference and lyrics timing. Both go through read-modify-write, so neither
     // clobbers the other's fields.
     let source_store = SettingsStore::new().ok();
     let overlay = match OverlayWindow::new(settings.window, store) {
@@ -136,6 +136,8 @@ pub fn run() {
 
     let system = system::SystemEvents::new(&settings.hotkeys);
     let mut playback = PlaybackController::new();
+    playback.set_saved_offsets(settings.lyrics.offsets.clone());
+    let mut shown_offset = 0;
     let mut presenter = OverlayPresenter::new(weak.clone());
     let mut mini_presenter = MiniPlayerPresenter::new(mini_weak.clone());
     let mut sources: Vec<MediaSource> = Vec::new();
@@ -211,6 +213,21 @@ pub fn run() {
 
         let now = Instant::now();
 
+        for change in requests.lyrics_timing {
+            if let Some((key, offset)) = playback.change_offset(change, now)
+                && let Some(store) = &source_store
+                && let Err(e) = store.update(|s| {
+                    if offset == 0 {
+                        s.lyrics.offsets.remove(&key);
+                    } else {
+                        s.lyrics.offsets.insert(key.clone(), offset);
+                    }
+                })
+            {
+                crate::log!("could not save lyrics timing: {e}");
+            }
+        }
+
         // Only the last click of a tick matters — an earlier one in the same
         // frame is already superseded.
         if let Some(fraction) = seek_rx.try_iter().last()
@@ -221,6 +238,10 @@ pub fn run() {
         }
 
         let state = playback.state(now);
+        if state.offset_ms != shown_offset {
+            shown_offset = state.offset_ms;
+            system.show_lyrics_offset(shown_offset);
+        }
         presenter.render(state);
         mini_presenter.render(state);
     });

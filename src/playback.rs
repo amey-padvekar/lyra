@@ -7,7 +7,8 @@
 //! number of consumers (overlay today; mini-player, notifications, history
 //! later) render from the same snapshot without each re-deriving it.
 
-use std::time::Instant;
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
@@ -25,6 +26,38 @@ pub type TrackId = (String, String, u64);
 /// "changed" again.
 pub fn same_track(a: &TrackId, b: &TrackId) -> bool {
     a.0 == b.0 && a.1 == b.1
+}
+
+/// How much one "earlier" / "later" moves the lyrics.
+pub const OFFSET_STEP_MS: i64 = 500;
+/// Nudges past this are almost certainly the wrong lyrics, not bad timing.
+const OFFSET_LIMIT_MS: i64 = 30_000;
+/// How long `PlaybackState::notice` reports a timing change.
+const NOTICE_DURATION: Duration = Duration::from_millis(1_500);
+
+/// A request to change the playing song's lyrics timing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OffsetChange {
+    Earlier,
+    Later,
+    Reset,
+}
+
+/// The settings key a song's timing offset is saved under. Case-folded so a
+/// source that changes capitalisation between plays still finds it; identity
+/// otherwise matches `same_track`.
+pub fn offset_key(title: &str, artist: &str) -> String {
+    format!("{}\u{1f}{}", artist.trim().to_lowercase(), title.trim().to_lowercase())
+}
+
+/// "0.5", "1", "1.5": seconds with a decimal only when it isn't whole.
+fn format_seconds(ms: i64) -> String {
+    let ms = ms.abs();
+    if ms % 1_000 == 0 {
+        format!("{}", ms / 1_000)
+    } else {
+        format!("{:.1}", ms as f64 / 1_000.0)
+    }
 }
 
 /// Everything a view needs to draw the current moment. `Default` is the
@@ -49,12 +82,21 @@ pub struct PlaybackState {
     pub next_line: String,
     pub position_ms: u64,
     pub duration_ms: u64,
+    /// The playing song's timing offset (positive = lyrics earlier).
+    pub offset_ms: i64,
+    /// A short status to show in place of the track info for a moment, e.g.
+    /// "Lyrics 0.5 s earlier"; empty the rest of the time.
+    pub notice: String,
 }
 
 pub struct PlaybackController {
     engine: SyncEngine,
     current_track: Option<TrackId>,
     state: PlaybackState,
+    /// Saved per-song offsets, by `offset_key`.
+    offsets: BTreeMap<String, i64>,
+    /// When the playing song's offset last changed, for `notice`.
+    offset_changed_at: Option<Instant>,
 }
 
 impl Default for PlaybackController {
@@ -69,7 +111,42 @@ impl PlaybackController {
             engine: SyncEngine::new(),
             current_track: None,
             state: PlaybackState::default(),
+            offsets: BTreeMap::new(),
+            offset_changed_at: None,
         }
+    }
+
+    /// The saved per-song offsets, applied to a song whenever it starts.
+    pub fn set_saved_offsets(&mut self, offsets: BTreeMap<String, i64>) {
+        self.offsets = offsets;
+    }
+
+    /// Moves the playing song's lyrics timing. Returns the song's
+    /// `offset_key` and its new offset for the caller to save (0 = remove),
+    /// or `None` when nothing is playing.
+    pub fn change_offset(&mut self, change: OffsetChange, now: Instant) -> Option<(String, i64)> {
+        let (title, artist, _) = self.current_track.as_ref()?;
+        let key = offset_key(title, artist);
+        let offset = match change {
+            OffsetChange::Earlier => self.state.offset_ms + OFFSET_STEP_MS,
+            OffsetChange::Later => self.state.offset_ms - OFFSET_STEP_MS,
+            OffsetChange::Reset => 0,
+        }
+        .clamp(-OFFSET_LIMIT_MS, OFFSET_LIMIT_MS);
+        crate::log!("lyrics offset for {title} - {artist}: {offset}ms");
+        if offset == 0 {
+            self.offsets.remove(&key);
+        } else {
+            self.offsets.insert(key.clone(), offset);
+        }
+        self.apply_offset(offset);
+        self.offset_changed_at = Some(now);
+        Some((key, offset))
+    }
+
+    fn apply_offset(&mut self, offset_ms: i64) {
+        self.state.offset_ms = offset_ms;
+        self.engine.set_offset_ms(offset_ms);
     }
 
     /// Feed one media poll. Returns the track to fetch lyrics for when this
@@ -89,6 +166,9 @@ impl PlaybackController {
                 track_id.2
             );
             self.engine.set_lyrics(Vec::new());
+            let saved = self.offsets.get(&offset_key(&np.title, &np.artist)).copied();
+            self.apply_offset(saved.unwrap_or(0));
+            self.offset_changed_at = None;
             self.state.title = np.title.clone();
             self.state.artist = np.artist.clone();
             self.current_track = Some(track_id.clone());
@@ -155,6 +235,17 @@ impl PlaybackController {
         self.state.previous_line.push_str(self.engine.previous_line());
         self.state.position_ms = self.engine.position_ms(now);
         self.state.duration_ms = self.engine.duration_ms();
+        self.state.notice = match self.offset_changed_at {
+            Some(at) if now.saturating_duration_since(at) < NOTICE_DURATION => {
+                let offset = self.state.offset_ms;
+                match offset.signum() {
+                    1 => format!("Lyrics {} s earlier", format_seconds(offset)),
+                    -1 => format!("Lyrics {} s later", format_seconds(offset)),
+                    _ => "Lyrics timing reset".to_string(),
+                }
+            }
+            _ => String::new(),
+        };
         &self.state
     }
 }
@@ -278,4 +369,41 @@ mod tests {
         assert!(hub.seek_to_fraction(0.5, now).is_none());
         assert!(!hub.state(now).can_seek);
     }
+
+    #[test]
+    fn offset_is_saved_per_song_and_reapplied() {
+        let now = Instant::now();
+        let mut hub = PlaybackController::new();
+        let id = hub.on_now_playing(np("A", "X", 180_000, 9_600, now)).unwrap();
+        hub.on_lyrics(&id, lines());
+        assert_eq!(hub.state(now).line, "one");
+
+        let (key, offset) = hub.change_offset(OffsetChange::Earlier, now).unwrap();
+        assert_eq!((key.as_str(), offset), (offset_key("A", "X").as_str(), 500));
+        let state = hub.state(now);
+        assert_eq!(state.line, "two");
+        assert_eq!(state.notice, "Lyrics 0.5 s earlier");
+        assert_eq!(hub.state(now + NOTICE_DURATION).notice, "");
+
+        // Another song starts with no offset; coming back restores it.
+        hub.on_now_playing(np("B", "X", 180_000, 0, now));
+        assert_eq!(hub.state(now).offset_ms, 0);
+        hub.on_now_playing(np("a", "x", 180_000, 0, now));
+        assert_eq!(hub.state(now).offset_ms, 500);
+    }
+
+    #[test]
+    fn offset_reset_and_later() {
+        let now = Instant::now();
+        let mut hub = PlaybackController::new();
+        assert!(hub.change_offset(OffsetChange::Later, now).is_none());
+        hub.on_now_playing(np("A", "X", 180_000, 0, now));
+        hub.change_offset(OffsetChange::Later, now);
+        hub.change_offset(OffsetChange::Later, now);
+        hub.change_offset(OffsetChange::Later, now);
+        assert_eq!(hub.state(now).notice, "Lyrics 1.5 s later");
+        assert_eq!(hub.change_offset(OffsetChange::Reset, now).unwrap().1, 0);
+        assert_eq!(hub.state(now).notice, "Lyrics timing reset");
+    }
+
 }
