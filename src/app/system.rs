@@ -1,0 +1,187 @@
+//! OS integration that lives on the UI thread: tray icon, global hotkey, and
+//! (on Unix) the signal handler. Collapsed here into one `SystemEvents` poll
+//! so the frame loop asks a single question per tick.
+
+use crate::hotkey::{HotkeyAction, HotkeyManager};
+use crate::media::{MediaCommand, MediaSource};
+use crate::settings::HotkeySettings;
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+use crate::tray::{Tray, TrayCommand};
+
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+type TrayHandle = Tray;
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+type TrayHandle = ();
+
+#[derive(Default)]
+pub struct SystemRequests {
+    pub quit: bool,
+    pub toggle_overlay: bool,
+    pub toggle_mini_player: bool,
+    /// Transport commands from global hotkeys, in press order.
+    pub media_commands: Vec<MediaCommand>,
+    /// A source picked from the tray: `Some(None)` = back to automatic.
+    pub select_source: Option<Option<String>>,
+}
+
+/// Must be created on the UI event loop's thread, and kept alive for the
+/// app's lifetime: both the tray icon and the hotkey manager are backed by
+/// hidden windows pumped by that loop, and dropping them unregisters them.
+pub struct SystemEvents {
+    hotkeys: Option<HotkeyManager>,
+    tray: Option<TrayHandle>,
+}
+
+impl SystemEvents {
+    pub fn new(hotkey_settings: &HotkeySettings) -> Self {
+        let hotkeys = match HotkeyManager::new(hotkey_settings) {
+            Ok(hotkeys) => Some(hotkeys),
+            Err(e) => {
+                crate::log!("could not register global hotkey, toggle disabled: {e}");
+                None
+            }
+        };
+        Self {
+            hotkeys,
+            tray: create_tray(),
+        }
+    }
+
+    /// Non-blocking.
+    pub fn poll(&self) -> SystemRequests {
+        let mut requests = tray_requests(self.tray.as_ref());
+        for action in self.hotkeys.iter().flat_map(HotkeyManager::poll) {
+            match action {
+                HotkeyAction::ToggleOverlay => requests.toggle_overlay = true,
+                HotkeyAction::ToggleMiniPlayer => {
+                    requests.toggle_mini_player = !requests.toggle_mini_player;
+                }
+                HotkeyAction::Media(command) => requests.media_commands.push(command),
+            }
+        }
+        requests
+    }
+
+    /// Refreshes the tray's source list and check mark.
+    pub fn show_sources(&self, sources: &[MediaSource], selected: Option<&str>) {
+        show_sources(self.tray.as_ref(), sources, selected);
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+fn create_tray() -> Option<TrayHandle> {
+    // This is the only way to quit, so failing to create it is worth shouting
+    // about.
+    match Tray::new(run_on_startup()) {
+        Ok(tray) => Some(tray),
+        Err(e) => {
+            crate::log!("could not create tray icon — no way to quit from the UI: {e}");
+            None
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+fn create_tray() -> Option<TrayHandle> {
+    None
+}
+
+/// Whether Lyra starts at login, for the tray's check; `None` where the
+/// tray doesn't offer the setting.
+#[cfg(target_os = "windows")]
+fn run_on_startup() -> Option<bool> {
+    match crate::startup::is_enabled() {
+        Ok(enabled) => Some(enabled),
+        Err(e) => {
+            crate::log!("could not read run-on-startup state, showing it as off: {e}");
+            Some(false)
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn run_on_startup() -> Option<bool> {
+    None
+}
+
+/// Flips "Run on startup" and updates the tray's check to match.
+#[cfg(target_os = "windows")]
+fn toggle_run_on_startup(tray: &Tray) {
+    match crate::startup::toggle() {
+        Ok(enabled) => {
+            tray.set_startup_checked(enabled);
+            crate::log!("run on startup {}", if enabled { "enabled" } else { "disabled" });
+        }
+        Err(e) => crate::log!("could not toggle run on startup: {e}"),
+    }
+}
+
+/// Never called: the item only exists on Windows.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn toggle_run_on_startup(_tray: &Tray) {}
+
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
+    let mut requests = SystemRequests::default();
+    for command in tray.map(Tray::poll).unwrap_or_default() {
+        match command {
+            TrayCommand::ToggleRunOnStartup => {
+                if let Some(tray) = tray {
+                    toggle_run_on_startup(tray);
+                }
+            }
+            TrayCommand::Quit => requests.quit = true,
+            TrayCommand::ToggleVisibility => requests.toggle_overlay = !requests.toggle_overlay,
+            TrayCommand::ToggleMiniPlayer => {
+                requests.toggle_mini_player = !requests.toggle_mini_player;
+            }
+            TrayCommand::SelectSource(id) => requests.select_source = Some(id),
+        }
+    }
+    requests
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+fn show_sources(tray: Option<&TrayHandle>, sources: &[MediaSource], selected: Option<&str>) {
+    if let Some(tray) = tray {
+        tray.set_sources(sources, selected);
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+fn show_sources(_tray: Option<&TrayHandle>, _sources: &[MediaSource], _selected: Option<&str>) {}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+fn tray_requests(_tray: Option<&TrayHandle>) -> SystemRequests {
+    SystemRequests::default()
+}
+
+/// Ctrl-Z (SIGTSTP) merely suspends the process — normal job-control
+/// behaviour, not a hang, and `fg`/SIGCONT resumes it fine. But nothing
+/// otherwise installs a SIGINT/SIGTERM handler, so Ctrl-C or a bare `kill`
+/// hard-kills the process mid-event-loop instead of going through the same
+/// quit path as the tray's "Quit Lyra". `quit_event_loop()` is documented as
+/// callable from any thread, so this runs straight from the watcher thread
+/// rather than bouncing through `invoke_from_event_loop`.
+#[cfg(unix)]
+pub fn install_signal_handler() {
+    use signal_hook::consts::{SIGINT, SIGTERM};
+    use signal_hook::iterator::Signals;
+
+    let mut signals = match Signals::new([SIGINT, SIGTERM]) {
+        Ok(signals) => signals,
+        Err(e) => {
+            crate::log!("could not install signal handler: {e}");
+            return;
+        }
+    };
+    std::thread::spawn(move || {
+        if let Some(signal) = signals.forever().next() {
+            crate::log!("received signal {signal}, quitting");
+            slint::quit_event_loop().ok();
+        }
+    });
+}
+
+#[cfg(not(unix))]
+pub fn install_signal_handler() {}

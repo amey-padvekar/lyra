@@ -13,3 +13,10 @@ Thumbs.db
 
 # Debug symbols
 *.pdb
+
+# Local tool state and logs
+.serena/
+debug.log
+
+# graphify knowledge graph (rebuild with `graphify update .`)
+graphify-out/

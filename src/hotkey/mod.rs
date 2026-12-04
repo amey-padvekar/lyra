@@ -1,37 +1,133 @@
-use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use std::str::FromStr;
+
+use anyhow::Context;
+use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+
+use crate::media::MediaCommand;
+use crate::settings::{DEFAULT_TOGGLE_HOTKEY, HotkeySettings};
+
+/// Percentage points per volume hotkey press.
+pub const VOLUME_STEP: i8 = 5;
+
+/// What a registered global hotkey asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HotkeyAction {
+    ToggleOverlay,
+    ToggleMiniPlayer,
+    Media(MediaCommand),
+}
 
 /// Must be constructed on the same thread that runs the UI event loop, and
 /// kept alive for the app's lifetime: `GlobalHotKeyManager` creates a hidden
 /// window that only receives `WM_HOTKEY` messages while that thread's message
 /// loop is being pumped, and dropping it destroys that window (unregistering
-/// the hotkey).
+/// the hotkeys).
 pub struct HotkeyManager {
     _manager: GlobalHotKeyManager,
-    toggle_id: u32,
+    bindings: Vec<(u32, HotkeyAction)>,
 }
 
 impl HotkeyManager {
-    pub fn new() -> anyhow::Result<Self> {
+    /// The overlay toggle is always registered — an unparseable binding falls
+    /// back to the default rather than leaving the user with no way to bring
+    /// the card back. Transport bindings are optional: empty means disabled,
+    /// and one that fails (bad syntax, or already owned by another app) is
+    /// logged and skipped without affecting the others.
+    pub fn new(settings: &HotkeySettings) -> anyhow::Result<Self> {
         let manager = GlobalHotKeyManager::new()?;
-        let toggle = HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyL);
+
+        let toggle = parse_or_default(&settings.toggle_overlay)?;
         manager.register(toggle)?;
+        let mut bindings = vec![(toggle.id, HotkeyAction::ToggleOverlay)];
+
+        let toggle_mini = settings.toggle_mini_player.trim();
+        if !toggle_mini.is_empty() {
+            match HotKey::from_str(toggle_mini)
+                .map_err(anyhow::Error::from)
+                .and_then(|hotkey| {
+                    manager.register(hotkey)?;
+                    Ok(hotkey)
+                }) {
+                Ok(hotkey) => bindings.push((hotkey.id, HotkeyAction::ToggleMiniPlayer)),
+                Err(e) => crate::log!("hotkey {toggle_mini:?} for mini-player not registered: {e}"),
+            }
+        }
+
+        let transports = [
+            (&settings.play_pause, MediaCommand::TogglePlayPause),
+            (&settings.next, MediaCommand::Next),
+            (&settings.previous, MediaCommand::Previous),
+            (&settings.volume_up, MediaCommand::AdjustVolume { delta_percent: VOLUME_STEP }),
+            (&settings.volume_down, MediaCommand::AdjustVolume { delta_percent: -VOLUME_STEP }),
+        ];
+        for (accelerator, command) in transports {
+            let accelerator = accelerator.trim();
+            if accelerator.is_empty() {
+                continue;
+            }
+            let registered = HotKey::from_str(accelerator)
+                .map_err(anyhow::Error::from)
+                .and_then(|hotkey| {
+                    manager.register(hotkey)?;
+                    Ok(hotkey)
+                });
+            match registered {
+                Ok(hotkey) => bindings.push((hotkey.id, HotkeyAction::Media(command))),
+                Err(e) => crate::log!("hotkey {accelerator:?} for {command:?} not registered: {e}"),
+            }
+        }
 
         Ok(Self {
             _manager: manager,
-            toggle_id: toggle.id,
+            bindings,
         })
     }
 
-    /// Non-blocking. Returns `true` if the toggle hotkey was pressed since the
-    /// last call.
-    pub fn poll_toggle(&self) -> bool {
-        let mut toggled = false;
+    /// Non-blocking. Every action whose hotkey was pressed since the last
+    /// call, in press order.
+    pub fn poll(&self) -> Vec<HotkeyAction> {
+        let mut actions = Vec::new();
         while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
-            if event.id == self.toggle_id && event.state == HotKeyState::Pressed {
-                toggled = true;
+            if event.state != HotKeyState::Pressed {
+                continue;
+            }
+            if let Some(&(_, action)) = self.bindings.iter().find(|(id, _)| *id == event.id) {
+                actions.push(action);
             }
         }
-        toggled
+        actions
+    }
+}
+
+fn parse_or_default(accelerator: &str) -> anyhow::Result<HotKey> {
+    match HotKey::from_str(accelerator) {
+        Ok(hotkey) => Ok(hotkey),
+        Err(e) => {
+            crate::log!(
+                "invalid hotkey {accelerator:?} ({e}), falling back to {DEFAULT_TOGGLE_HOTKEY}"
+            );
+            HotKey::from_str(DEFAULT_TOGGLE_HOTKEY)
+                .context("default toggle hotkey failed to parse")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use global_hotkey::hotkey::{Code, Modifiers};
+
+    use super::*;
+
+    #[test]
+    fn default_matches_previous_hardcoded_binding() {
+        let expected = HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyL);
+        assert_eq!(parse_or_default(DEFAULT_TOGGLE_HOTKEY).unwrap(), expected);
+    }
+
+    #[test]
+    fn invalid_binding_falls_back_to_default() {
+        let expected = HotKey::from_str(DEFAULT_TOGGLE_HOTKEY).unwrap();
+        assert_eq!(parse_or_default("Ctrl+Nonsense").unwrap(), expected);
     }
 }

@@ -1,14 +1,59 @@
-// A circular, hover-highlighted icon button. Children are slotted in centred,
-// so each call site only supplies the glyph itself.
+// Lyra's look: design direction A, "Vega" (design/redesign/A-Vega.dc.html).
+// Lyrics are the hero; track info is one small line; transport appears on
+// hover. Colours live here so a later artwork tint (direction C) only has to
+// change this global.
+global Theme {
+    // Ice blue, after Vega, the brightest star in the constellation Lyra.
+    out property <color> accent: #8ab4ff;
+    out property <color> accent-soft: #8ab4ff29;
+    // Glyphs drawn on an accent fill.
+    out property <color> on-accent: #0d0f14;
+    out property <color> card: #111216f2;
+    out property <color> card-active: #111216f5;
+    out property <color> border: #ffffff14;
+    out property <color> border-active: #ffffff24;
+    out property <color> text-strong: #dcdde2;
+    // 9c9da6 on the card is ~7:1, so it holds up for 11-12px labels.
+    out property <color> text-muted: #9c9da6;
+    out property <color> icon: #e4e5ea;
+    out property <color> track: #ffffff1f;
+}
+
+// SVG path data on a 24x24 viewbox, shared by every button that draws them.
+global Glyph {
+    out property <string> previous: "M 5.8 5 L 8.2 5 L 8.2 19 L 5.8 19 Z M 19 6 L 10 12 L 19 18 Z";
+    out property <string> next: "M 15.8 5 L 18.2 5 L 18.2 19 L 15.8 19 Z M 5 6 L 14 12 L 5 18 Z";
+    out property <string> play: "M 8 5.5 L 8 18.5 L 19 12 Z";
+    out property <string> pause: "M 6 5 L 10 5 L 10 19 L 6 19 Z M 14 5 L 18 5 L 18 19 L 14 19 Z";
+    // Stroked, not filled.
+    out property <string> close: "M 6 6 L 18 18 M 18 6 L 6 18";
+    out property <string> collapse: "M 9 4 L 9 9 L 4 9 M 15 20 L 15 15 L 20 15";
+    out property <string> expand: "M 14 4 L 20 4 L 20 10 M 10 20 L 4 20 L 4 14";
+    out property <string> minus: "M 6 12 L 18 12";
+    out property <string> plus: "M 6 12 L 18 12 M 12 6 L 12 18";
+}
+
+// A circular, hover-highlighted button. `primary` fills it with the accent.
+// Children are slotted in centred, so call sites only supply the glyph.
 component ControlButton inherits Rectangle {
     in property <bool> enabled: true;
+    in property <bool> primary;
+    in property <length> size: 34px;
+    in property <string> label;
     callback clicked();
 
-    width: 36px;
-    height: 36px;
-    border-radius: 18px;
-    background: touch.has-hover && root.enabled ? rgba(255, 255, 255, 0.10) : transparent;
-    opacity: root.enabled ? 1.0 : 0.28;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: primary
+        ? (touch.has-hover && root.enabled ? Theme.accent.brighter(0.12) : Theme.accent)
+        : (touch.has-hover && root.enabled ? #ffffff1a : transparent);
+    opacity: root.enabled ? 1.0 : 0.3;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => {
+        root.clicked();
+    }
 
     animate background {
         duration: 120ms;
@@ -32,12 +77,201 @@ component ControlButton inherits Rectangle {
     }
 }
 
+// A small button with a stroked glyph: close, collapse/expand.
+component IconButton inherits ControlButton {
+    in property <string> glyph;
+    in property <length> glyph-size: 13px;
+    size: 28px;
+
+    Path {
+        width: glyph-size;
+        height: glyph-size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: glyph;
+        stroke: Theme.text-strong;
+        stroke-width: 2.2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+}
+
+// Previous / play-pause / next. Shared by the overlay card and the
+// mini-player so the two can't drift apart in look or behaviour.
+component TransportControls inherits HorizontalLayout {
+    in property <bool> can-previous;
+    in property <bool> can-play-pause;
+    in property <bool> can-next;
+    in property <bool> is-playing;
+    in property <bool> show-skip: true;
+    in property <length> button-size: 34px;
+    in property <length> primary-size: 40px;
+    in property <length> gap: 10px;
+    callback skip-previous();
+    callback toggle-play-pause();
+    callback skip-next();
+
+    alignment: center;
+    spacing: gap;
+
+    if show-skip: ControlButton {
+        enabled: can-previous;
+        size: button-size;
+        label: "Previous";
+        clicked => {
+            root.skip-previous();
+        }
+        Path {
+            width: 16px;
+            height: 16px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: Glyph.previous;
+            fill: Theme.icon;
+        }
+    }
+
+    ControlButton {
+        enabled: can-play-pause;
+        primary: true;
+        size: primary-size;
+        label: is-playing ? "Pause" : "Play";
+        clicked => {
+            root.toggle-play-pause();
+        }
+        Path {
+            width: 16px;
+            height: 16px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: is-playing ? Glyph.pause : Glyph.play;
+            fill: Theme.on-accent;
+        }
+    }
+
+    if show-skip: ControlButton {
+        enabled: can-next;
+        size: button-size;
+        label: "Next";
+        clicked => {
+            root.skip-next();
+        }
+        Path {
+            width: 16px;
+            height: 16px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: Glyph.next;
+            fill: Theme.icon;
+        }
+    }
+}
+
+// Type scale and spacing for the three-line lyric stack. Shared between
+// `LyricRow` and the sizing probes in `MainWindow`, so a probe always measures
+// at exactly the size its row settles at.
+global LyricStyle {
+    out property <length> current-size: 24px;
+    out property <int> current-weight: 650;
+    out property <length> previous-size: 15px;
+    out property <length> next-size: 16px;
+    // Space between neighbouring lines.
+    out property <length> gap: 10px;
+    // How far a row travels while fading in below or out above.
+    out property <length> drift: 22px;
+}
+
+// One row of the lyric stack. `role` places and styles it:
+//   0 = current (centred, large, white)
+//   1 = next (below current, dimmed)
+//   2 = entering (further below, invisible: the starting point for 2 -> 1)
+//   3 = previous (above current, dimmed more)
+//   4 = exiting (further above, invisible: where 3 goes to fade out)
+// Rust rotates three of these rows through the roles each time the line
+// advances (`presenter.rs`), so a row's text never changes while it is
+// visible and every move animates. `instant`, driven from Rust, collapses the
+// transition to 0ms for the hidden hand-offs (4 -> 2) and for snaps.
+//
+// The y positions are measured by the parent from probe texts holding the
+// settled current and previous lines, because those wrap to two lines often
+// enough that fixed offsets would overlap.
+component LyricRow inherits Text {
+    in property <int> role;
+    in property <bool> instant;
+    in property <length> current-y;
+    in property <length> previous-y;
+    in property <length> next-y;
+
+    horizontal-alignment: center;
+    wrap: word-wrap;
+    width: 100%;
+    font-size: role == 0 ? LyricStyle.current-size : (role == 3 || role == 4 ? LyricStyle.previous-size : LyricStyle.next-size);
+    font-weight: role == 0 ? LyricStyle.current-weight : 400;
+    // 62% and 50% white: both still clear 4.5:1 on the card.
+    color: role == 0 ? #ffffff : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
+    y: role == 0 ? current-y : (role == 1 ? next-y : (role == 2 ? next-y + LyricStyle.drift : (role == 3 ? previous-y : previous-y - LyricStyle.drift)));
+    opacity: role == 2 || role == 4 ? 0.0 : 1.0;
+
+    animate color, font-size, y, opacity {
+        duration: instant ? 0ms : 280ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+}
+
+// A progress track that thickens and grows a knob when `active`, and seeks
+// on click when `can-seek`. The row is taller than the visible track so there
+// is something to hit with a trackpad.
+component SeekBar inherits Rectangle {
+    in property <float> progress;
+    in property <bool> can-seek;
+    in property <bool> active;
+    callback seek(float);
+
+    height: active ? 14px : 7px;
+    animate height {
+        duration: 160ms;
+        easing: ease-out;
+    }
+
+    seek-touch := TouchArea {
+        enabled: root.can-seek && root.active;
+        mouse-cursor: pointer;
+        clicked => {
+            root.seek(clamp(seek-touch.mouse-x / seek-touch.width, 0.0, 1.0));
+        }
+    }
+
+    bar := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: root.active ? 4px : 3px;
+        border-radius: self.height / 2;
+        background: Theme.track;
+
+        Rectangle {
+            x: 0;
+            width: parent.width * root.progress;
+            height: parent.height;
+            border-radius: parent.border-radius;
+            background: Theme.accent;
+        }
+    }
+
+    if root.active && root.can-seek: Rectangle {
+        x: bar.width * root.progress - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: #ffffff;
+    }
+}
+
 export component MainWindow inherits Window {
     // `preferred-*` rather than `width`/`height`: setting those pins min == max,
     // which the winit backend reads as "not resizable".
-    preferred-width: 420px;
-    preferred-height: 264px;
-    min-width: 300px;
+    preferred-width: 440px;
+    preferred-height: 280px;
+    min-width: 320px;
     min-height: 200px;
     title: "Lyra";
     always-on-top: true;
@@ -46,255 +280,562 @@ export component MainWindow inherits Window {
     // hit-test margin. Presses inside it are consumed by the backend before
     // reaching the item tree, so this doesn't fight `drag-area` below.
     resize-border-width: 6px;
-    // Window itself stays fully transparent so `card` below can show through
-    // with rounded corners — a squared `background` on Window would fill the
-    // whole rectangular surface and clip off the rounding.
+    // Window itself stays fully transparent so the card can show through with
+    // rounded corners.
     background: transparent;
 
     in property <string> track-title;
     in property <string> track-artist;
-    in property <string> current-line;
+    // "Music", "Firefox", ... or empty when the platform doesn't say.
+    in property <string> source-label;
     in property <string> elapsed-label;
     in property <string> total-label;
-    in property <image> album-cover;
-    in property <bool> has-album-cover: false;
     // 0.0 - 1.0 fraction of the track that's played so far.
     in property <float> progress;
-    // Driven from Rust: dipped to 0 then back to 1 around a line change, so
-    // the transition crossfades instead of snapping.
-    in property <float> line-opacity: 1.0;
+    // Three lyric rows. Which one is previous / current / next isn't fixed to
+    // a slot: Rust rotates the roles (see `LyricRow` and `presenter.rs`).
+    in property <string> line-0-text;
+    in property <string> line-1-text;
+    in property <string> line-2-text;
+    in property <int> line-0-role: 3;
+    in property <int> line-1-role: 0;
+    in property <int> line-2-role: 1;
+    in property <bool> line-0-instant;
+    in property <bool> line-1-instant;
+    in property <bool> line-2-instant;
+    // The settled current and previous lines, for the sizing probes.
+    in property <string> current-text;
+    in property <string> previous-text;
+    // Shown in place of the lyric stack, e.g. for unsynced lyrics.
+    in property <string> lyrics-notice;
     in property <bool> is-playing;
     in property <bool> can-play-pause;
     in property <bool> can-next;
     in property <bool> can-previous;
+    in property <bool> can-seek;
 
     callback drag-window(length, length);
     callback toggle-play-pause();
     callback skip-next();
     callback skip-previous();
     callback hide-overlay();
+    callback show-mini-player();
+    /// Where on the track the user clicked, as a 0.0-1.0 fraction. Deliberately
+    /// not a position in ms: the track duration lives on the Rust side, and
+    /// this way the UI never has to hold a second copy of it.
+    callback seek(float);
 
-    // Declared before `card` so it sits *below* it. The control buttons'
-    // TouchAreas then take input priority, while clicks anywhere inert
-    // (text, background) fall through to here and drag the window.
+    // Transport shows on hover, and stays while paused so resuming never
+    // means hunting for the controls.
+    property <bool> controls-visible: drag-area.has-hover || (!root.is-playing && root.track-title != "");
+
+    // The card is a child of the drag area, not a sibling: a parent TouchArea
+    // keeps `has-hover` while the pointer is over its children (the buttons),
+    // which is what `controls-visible` needs. Presses on a button go to that
+    // button; presses anywhere inert reach this area and drag the window.
+    // `mouse-cursor: default` prevents the OS spinning-wait cursor that appears
+    // when a window captures events but its cursor style is unspecified.
     drag-area := TouchArea {
+        mouse-cursor: default;
         moved => {
             if (drag-area.pressed) {
                 root.drag-window(drag-area.mouse-x - drag-area.pressed-x, drag-area.mouse-y - drag-area.pressed-y);
             }
         }
-    }
 
-    card := Rectangle {
-        width: 100%;
-        height: 100%;
-        border-radius: 18px;
-        border-width: 1px;
-        border-color: rgba(255, 255, 255, 0.09);
-        background: @linear-gradient(135deg, rgba(30, 30, 36, 0.90) 0%, rgba(12, 12, 16, 0.92) 100%);
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: 20px;
+            border-width: 1px;
+            border-color: controls-visible ? Theme.border-active : Theme.border;
+            background: controls-visible ? Theme.card-active : Theme.card;
 
-        VerticalLayout {
-            padding: 20px;
-            spacing: 8px;
+            animate background, border-color {
+                duration: 160ms;
+                easing: ease-out;
+            }
 
-            HorizontalLayout {
-                alignment: center;
+            VerticalLayout {
+                padding-left: 22px;
+                padding-right: 16px;
+                padding-top: 12px;
+                padding-bottom: 14px;
 
-                Rectangle {
-                    width: 76px;
-                    height: 76px;
-                    border-radius: 12px;
-                    border-width: 1px;
-                    border-color: rgba(255, 255, 255, 0.16);
-                    background: rgba(255, 255, 255, 0.04);
+                // Track info: one quiet line, so the lyrics get the space.
+                HorizontalLayout {
+                    height: 30px;
+                    spacing: 8px;
 
-                    if has-album-cover: Image {
-                        x: 0;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 6px;
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.accent;
+                        }
+                    }
+                    Text {
+                        text: track-title;
+                        color: Theme.text-strong;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: track-artist;
+                        color: Theme.text-muted;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    if !controls-visible: Text {
+                        text: source-label;
+                        color: Theme.text-muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    if controls-visible: HorizontalLayout {
+                        spacing: 2px;
+                        IconButton {
+                            glyph: Glyph.collapse;
+                            label: "Switch to mini-player";
+                            clicked => {
+                                root.show-mini-player();
+                            }
+                        }
+                        // Close hides to the tray/menu bar; quit lives in that menu.
+                        IconButton {
+                            glyph: Glyph.close;
+                            glyph-size: 11px;
+                            label: "Hide overlay";
+                            clicked => {
+                                root.hide-overlay();
+                            }
+                        }
+                    }
+                }
+
+                lyrics := Rectangle {
+                    clip: true;
+                    // Sole stretchy row, so growing the window gives the
+                    // lyrics extra height instead of padding the gaps.
+                    min-height: 72px;
+                    vertical-stretch: 1;
+
+                    // Invisible rulers, not visible rows: each holds the line
+                    // a role will settle on, at that role's size, so its height
+                    // is the real wrapped height. Measured here rather than off
+                    // the rows themselves because a promoted row's font-size is
+                    // still animating, and positions eased toward a moving
+                    // target would let rows overlap mid-transition.
+                    // `opacity: 0` rather than `visible: false`: the latter is
+                    // lowered into a Clip wrapper, which would change what
+                    // `width: 100%` resolves against.
+                    current-probe := Text {
+                        text: current-text;
+                        font-size: LyricStyle.current-size;
+                        font-weight: LyricStyle.current-weight;
+                        wrap: word-wrap;
+                        width: 100%;
                         y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        source: album-cover;
+                        opacity: 0;
+                    }
+                    previous-probe := Text {
+                        text: previous-text;
+                        font-size: LyricStyle.previous-size;
+                        wrap: word-wrap;
+                        width: 100%;
+                        y: 0;
+                        opacity: 0;
                     }
 
-                    if !has-album-cover: Path {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: 28px;
-                        height: 28px;
-                        viewbox-width: 100;
-                        viewbox-height: 100;
-                        // Stylised music note as an album-art placeholder.
-                        commands: "M 64 16 L 64 58 C 60 54, 52 52, 45 52 C 33 52, 24 60, 24 71 C 24 82, 33 90, 45 90 C 58 90, 67 82, 67 71 L 67 36 L 84 31 L 84 66 C 80 62, 72 60, 65 60 C 53 60, 44 68, 44 79 C 44 90, 53 98, 65 98 C 78 98, 87 90, 87 79 L 87 16 Z";
-                        fill: rgba(245, 245, 247, 0.76);
+                    // The current line sits centred; the others hang off it.
+                    property <length> current-y: (self.height - current-probe.height) / 2;
+                    property <length> previous-y: current-y - LyricStyle.gap - previous-probe.height;
+                    property <length> next-y: current-y + current-probe.height + LyricStyle.gap;
+
+                    if lyrics-notice != "": Text {
+                        width: 100%;
+                        height: 100%;
+                        text: lyrics-notice;
+                        color: Theme.text-muted;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    LyricRow {
+                        text: line-0-text;
+                        role: line-0-role;
+                        instant: line-0-instant;
+                        current-y: lyrics.current-y;
+                        previous-y: lyrics.previous-y;
+                        next-y: lyrics.next-y;
+                    }
+                    LyricRow {
+                        text: line-1-text;
+                        role: line-1-role;
+                        instant: line-1-instant;
+                        current-y: lyrics.current-y;
+                        previous-y: lyrics.previous-y;
+                        next-y: lyrics.next-y;
+                    }
+                    LyricRow {
+                        text: line-2-text;
+                        role: line-2-role;
+                        instant: line-2-instant;
+                        current-y: lyrics.current-y;
+                        previous-y: lyrics.previous-y;
+                        next-y: lyrics.next-y;
                     }
                 }
-            }
 
-            Text {
-                text: track-title;
-                color: #f5f5f7;
-                font-size: 17px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                overflow: elide;
-            }
-            Text {
-                text: track-artist;
-                color: #9a9aa5;
-                font-size: 12px;
-                horizontal-alignment: center;
-                overflow: elide;
-            }
-            Text {
-                text: current-line;
-                color: #e8e8ec;
-                font-size: 16px;
-                horizontal-alignment: center;
-                // Sole stretchy row, so growing the window gives the lyric the
-                // extra height instead of padding the gaps everywhere.
-                vertical-stretch: 1;
-                vertical-alignment: center;
-                wrap: word-wrap;
-                opacity: line-opacity;
-                animate opacity {
-                    duration: 150ms;
-                    easing: ease-in-out;
+                SeekBar {
+                    progress: root.progress;
+                    can-seek: root.can-seek;
+                    active: controls-visible;
+                    seek(fraction) => {
+                        root.seek(fraction);
+                    }
                 }
-            }
 
-            Rectangle {
-                height: 5px;
-                background: rgba(255, 255, 255, 0.10);
-                border-radius: 2.5px;
-
+                // Grows open on hover. Clipped and faded rather than removed,
+                // so the lyrics above ease up instead of jumping.
                 Rectangle {
-                    x: 0;
-                    y: 0;
-                    height: parent.height;
-                    width: parent.width * progress;
-                    background: @linear-gradient(90deg, #1ed760 0%, #17a34a 100%);
-                    border-radius: 2.5px;
-                }
-            }
-
-            HorizontalLayout {
-                Text {
-                    text: elapsed-label;
-                    color: #8b8b95;
-                    font-size: 11px;
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
-                Text {
-                    text: total-label;
-                    color: #8b8b95;
-                    font-size: 11px;
-                }
-            }
-
-            HorizontalLayout {
-                alignment: center;
-                spacing: 12px;
-
-                ControlButton {
-                    enabled: can-previous;
-                    clicked => {
-                        root.skip-previous();
+                    height: controls-visible ? 44px : 0px;
+                    clip: true;
+                    opacity: controls-visible ? 1.0 : 0.0;
+                    animate height, opacity {
+                        duration: 160ms;
+                        easing: ease-out;
                     }
-                    // Left-pointing triangle against a bar.
-                    Path {
-                        width: 15px;
-                        height: 15px;
-                        viewbox-width: 100;
-                        viewbox-height: 100;
-                        commands: "M 80 18 L 38 50 L 80 82 Z M 20 18 L 32 18 L 32 82 L 20 82 Z";
-                        fill: #e8e8ec;
-                    }
-                }
 
-                ControlButton {
-                    enabled: can-play-pause;
-                    clicked => {
-                        root.toggle-play-pause();
-                    }
-                    // `if` rather than `visible`, so the hidden glyph is out of
-                    // the tree entirely and can't skew the centring.
-                    if !is-playing: Path {
-                        width: 16px;
-                        height: 16px;
-                        viewbox-width: 100;
-                        viewbox-height: 100;
-                        commands: "M 26 14 L 84 50 L 26 86 Z";
-                        fill: #f5f5f7;
-                    }
-                    if is-playing: HorizontalLayout {
-                        spacing: 5px;
-                        Rectangle {
-                            width: 5px;
-                            height: 16px;
-                            border-radius: 1.5px;
-                            background: #f5f5f7;
+                    HorizontalLayout {
+                        padding-top: 4px;
+                        Text {
+                            text: elapsed-label;
+                            width: 56px;
+                            color: Theme.text-muted;
+                            font-size: 11px;
+                            vertical-alignment: center;
                         }
-                        Rectangle {
-                            width: 5px;
-                            height: 16px;
-                            border-radius: 1.5px;
-                            background: #f5f5f7;
+                        TransportControls {
+                            horizontal-stretch: 1;
+                            can-previous: root.can-previous;
+                            can-play-pause: root.can-play-pause;
+                            can-next: root.can-next;
+                            is-playing: root.is-playing;
+                            skip-previous => {
+                                root.skip-previous();
+                            }
+                            toggle-play-pause => {
+                                root.toggle-play-pause();
+                            }
+                            skip-next => {
+                                root.skip-next();
+                            }
                         }
-                    }
-                }
-
-                ControlButton {
-                    enabled: can-next;
-                    clicked => {
-                        root.skip-next();
-                    }
-                    // Right-pointing triangle against a bar.
-                    Path {
-                        width: 15px;
-                        height: 15px;
-                        viewbox-width: 100;
-                        viewbox-height: 100;
-                        commands: "M 20 18 L 62 50 L 20 82 Z M 68 18 L 80 18 L 80 82 L 68 82 Z";
-                        fill: #e8e8ec;
+                        Text {
+                            text: total-label;
+                            width: 56px;
+                            color: Theme.text-muted;
+                            font-size: 11px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
                     }
                 }
             }
         }
+    }
+}
 
-        // Declared after the layout so it draws on top and wins the click.
-        // Hides to the tray rather than quitting — the tray menu owns Quit.
-        close-button := Rectangle {
-            x: parent.width - self.width - 12px;
-            y: 12px;
-            width: 22px;
-            height: 22px;
-            border-radius: 11px;
-            background: close-touch.has-hover ? rgba(232, 76, 76, 0.90) : rgba(255, 255, 255, 0.05);
+// Compact always-on-top player: one row with the artwork tile, the current
+// lyric under the track info, play/pause and expand. Hovering adds previous,
+// next, close, and a seekable progress bar. Where the player has volume,
+// scrolling over the card changes it, and the lyric line shows the level for a
+// moment instead of adding buttons.
+// Titled "Lyra" like the card so the macOS window setup applies to it too.
+export component MiniPlayer inherits Window {
+    preferred-width: 400px;
+    preferred-height: 76px;
+    min-width: 300px;
+    min-height: 76px;
+    title: "Lyra";
+    always-on-top: true;
+    no-frame: true;
+    resize-border-width: 6px;
+    background: transparent;
 
-            animate background {
-                duration: 120ms;
+    in property <string> track-title;
+    in property <string> track-artist;
+    // First character of the title for the artwork tile (Slint has no
+    // substring, so Rust supplies it); "♪" when nothing is playing.
+    in property <string> track-initial: "♪";
+    // "Spotify", "Google Chrome", ... or empty when the platform doesn't say.
+    in property <string> source-label;
+    in property <string> current-line;
+    in property <string> elapsed-label;
+    in property <string> total-label;
+    in property <float> progress;
+    in property <bool> is-playing;
+    in property <bool> can-play-pause;
+    in property <bool> can-next;
+    in property <bool> can-previous;
+    in property <bool> can-seek;
+    // Scrolling changes volume only when the player exposes it.
+    in property <bool> has-volume;
+    in property <string> volume-label;
+
+    callback drag-window(length, length);
+    callback toggle-play-pause();
+    callback skip-next();
+    callback skip-previous();
+    callback seek(float);
+    callback volume-down();
+    callback volume-up();
+    callback expand();
+    callback dismiss();
+
+    property <bool> hovered: drag-area.has-hover;
+    // Scroll distance not yet turned into a volume step, so a trackpad's
+    // many small deltas add up to one step instead of a burst.
+    property <length> scroll-pending;
+    // True for a moment after a volume step: the lyric line shows the level.
+    property <bool> volume-shown;
+
+    volume-timer := Timer {
+        interval: 1200ms;
+        running: false;
+        triggered => {
+            root.volume-shown = false;
+            self.running = false;
+        }
+    }
+
+    // Child-of-drag-area for the same reason as on the card: `has-hover`
+    // stays true over the buttons.
+    drag-area := TouchArea {
+        mouse-cursor: default;
+        moved => {
+            if (drag-area.pressed) {
+                root.drag-window(drag-area.mouse-x - drag-area.pressed-x, drag-area.mouse-y - drag-area.pressed-y);
+            }
+        }
+        scroll-event(event) => {
+            if (!root.has-volume) {
+                return reject;
+            }
+            // Negated so it matches macOS natural scrolling: two fingers
+            // pushed up turn it up.
+            root.scroll-pending -= event.delta-y;
+            if (root.scroll-pending >= 48px) {
+                root.scroll-pending = 0;
+                root.volume-up();
+            } else if (root.scroll-pending <= -48px) {
+                root.scroll-pending = 0;
+                root.volume-down();
+            } else {
+                return accept;
+            }
+            root.volume-shown = true;
+            // Restart the countdown so steady scrolling keeps the level up.
+            volume-timer.running = false;
+            volume-timer.running = true;
+            accept
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: hovered ? Theme.border-active : Theme.border;
+            background: hovered ? Theme.card-active : Theme.card;
+            clip: true;
+
+            animate background, border-color {
+                duration: 160ms;
                 easing: ease-out;
             }
 
-            Path {
-                width: 10px;
-                height: 10px;
-                // Viewbox matched 1:1 to the pixel size, so `stroke-width`
-                // means what it says instead of being scaled by the viewbox.
-                viewbox-width: 10;
-                viewbox-height: 10;
-                commands: "M 1 1 L 9 9 M 9 1 L 1 9";
-                stroke: close-touch.has-hover ? #ffffff : #9a9aa5;
-                stroke-width: 1.5px;
-                stroke-line-cap: round;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                spacing: 12px;
+
+                // Artwork placeholder until Phase 3 brings real artwork.
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 48px;
+                        height: 48px;
+                        border-radius: 10px;
+                        background: Theme.accent-soft;
+                        Text {
+                            text: track-initial;
+                            color: Theme.accent;
+                            font-size: 20px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: track-title == "" ? "Nothing playing" : track-title;
+                            color: Theme.text-strong;
+                            font-size: 11px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: source-label == "" ? track-artist : (track-artist == "" ? source-label : track-artist + "  ·  " + source-label);
+                            color: Theme.text-muted;
+                            font-size: 11px;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                    // The lyric is what makes this Lyra's mini-player; it gives
+                    // way to the volume level for a moment after a scroll.
+                    Text {
+                        text: volume-shown ? "Volume  " + volume-label : (current-line == "" ? "♪" : current-line);
+                        color: volume-shown ? Theme.accent : (current-line == "" ? Theme.text-muted : #ffffff);
+                        font-size: 14px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 2px;
+
+                    if hovered: VerticalLayout {
+                        alignment: center;
+                        ControlButton {
+                            enabled: can-previous;
+                            size: 30px;
+                            label: "Previous";
+                            clicked => {
+                                root.skip-previous();
+                            }
+                            Path {
+                                width: 15px;
+                                height: 15px;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: Glyph.previous;
+                                fill: Theme.icon;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        ControlButton {
+                            enabled: can-play-pause;
+                            primary: true;
+                            size: 34px;
+                            label: is-playing ? "Pause" : "Play";
+                            clicked => {
+                                root.toggle-play-pause();
+                            }
+                            Path {
+                                width: 14px;
+                                height: 14px;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: is-playing ? Glyph.pause : Glyph.play;
+                                fill: Theme.on-accent;
+                            }
+                        }
+                    }
+                    if hovered: VerticalLayout {
+                        alignment: center;
+                        ControlButton {
+                            enabled: can-next;
+                            size: 30px;
+                            label: "Next";
+                            clicked => {
+                                root.skip-next();
+                            }
+                            Path {
+                                width: 15px;
+                                height: 15px;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: Glyph.next;
+                                fill: Theme.icon;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        // Back to the full lyrics card.
+                        IconButton {
+                            glyph: Glyph.expand;
+                            label: "Expand to lyrics";
+                            clicked => {
+                                root.expand();
+                            }
+                        }
+                    }
+                    if hovered: VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            glyph: Glyph.close;
+                            glyph-size: 11px;
+                            label: "Close mini-player";
+                            clicked => {
+                                root.dismiss();
+                            }
+                        }
+                    }
+                }
             }
 
-            close-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    root.hide-overlay();
+            // Flush along the bottom edge; on hover it thickens and seeks.
+            Rectangle {
+                y: parent.height - self.height;
+                height: hovered && can-seek ? 10px : 2px;
+
+                seek-touch := TouchArea {
+                    enabled: hovered && can-seek;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.seek(clamp(seek-touch.mouse-x / seek-touch.width, 0.0, 1.0));
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: hovered && can-seek ? 4px : 2px;
+                    background: #ffffff1a;
+                    animate height {
+                        duration: 160ms;
+                        easing: ease-out;
+                    }
+
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * progress;
+                        height: parent.height;
+                        background: Theme.accent;
+                    }
                 }
             }
         }

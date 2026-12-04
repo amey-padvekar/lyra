@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Subtitle direction</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+button{font:inherit;border:0;padding:0;cursor:pointer;background:transparent;display:flex;align-items:center;justify-content:center}
+</style>
+</helmet>
+<div style="width: 1440px; height: 460px; box-sizing: border-box; padding: 40px; background: #2b2d33; font-family: Inter, system-ui, sans-serif; display: flex; gap: 72px; align-items: flex-start">
+
+  <div style="display: flex; flex-direction: column; gap: 12px; width: 640px">
+    <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">Overlay · resting · 640 × 96</div>
+    <div style="position: relative; overflow: hidden; width: 640px; height: 96px; box-sizing: border-box; border-radius: 18px; border: 1px solid rgba(255,255,255,0.08); background: rgba(10,10,12,0.82); box-shadow: 0 14px 36px rgba(0,0,0,0.35); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; text-align: center">
+      <div style="font-size: 22px; font-weight: 650; color: #ffffff">We were running out of daylight</div>
+      <div style="font-size: 14px; color: rgba(255,255,255,0.58)">chasing headlights down the coast</div>
+      <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,0.10)"><div style="width: 36%; height: 2px; background: {{accent}}"></div></div>
+    </div>
+
+    <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase; margin-top: 24px">Overlay · on hover: a toolbar floats above, the lyrics don't move</div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+      <div style="height: 44px; box-sizing: border-box; border-radius: 22px; border: 1px solid rgba(255,255,255,0.10); background: rgba(17,18,22,0.96); box-shadow: 0 10px 28px rgba(0,0,0,0.35); padding: 0 6px 0 16px; display: flex; align-items: center; gap: 10px; font-size: 12px">
+        <span style="font-weight: 600; color: #dcdde2">Coastline</span>
+        <span style="color: #9c9da6">Sample Artist</span>
+        <div style="width: 1px; height: 20px; background: rgba(255,255,255,0.12)"></div>
+        <button aria-label="Previous" style="width: 30px; height: 30px; border-radius: 15px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14" stroke="#e4e5ea" stroke-width="2.4" stroke-linecap="round"></path><path d="M19 6l-9 6 9 6z" fill="#e4e5ea"></path></svg></button>
+        <button aria-label="Pause" style="width: 32px; height: 32px; border-radius: 16px; background: {{accent}}"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="#0d0f14"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="#0d0f14"></rect></svg></button>
+        <button aria-label="Next" style="width: 30px; height: 30px; border-radius: 15px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14" stroke="#e4e5ea" stroke-width="2.4" stroke-linecap="round"></path><path d="M5 6l9 6-9 6z" fill="#e4e5ea"></path></svg></button>
+        <span style="color: #a6a7b0; font-size: 11px; font-variant-numeric: tabular-nums">1:12 / 3:19</span>
+        <div style="width: 1px; height: 20px; background: rgba(255,255,255,0.12)"></div>
+        <button aria-label="Switch to mini-player" style="width: 30px; height: 30px; border-radius: 15px"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 20v-5h5" stroke="#c9ccd3" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+        <button aria-label="Hide overlay" style="width: 30px; height: 30px; border-radius: 15px"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="#c9ccd3" stroke-width="2.4" stroke-linecap="round"></path></svg></button>
+      </div>
+      <div style="position: relative; overflow: hidden; width: 640px; height: 96px; box-sizing: border-box; border-radius: 18px; border: 1px solid rgba(255,255,255,0.14); background: rgba(10,10,12,0.90); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; text-align: center">
+        <div style="font-size: 22px; font-weight: 650; color: #ffffff">We were running out of daylight</div>
+        <div style="font-size: 14px; color: rgba(255,255,255,0.58)">chasing headlights down the coast</div>
+        <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,0.12)"><div style="width: 36%; height: 3px; background: {{accent}}"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">Mini-player · playing · 340 × 56</div>
+    <div style="width: 340px; height: 56px; box-sizing: border-box; border-radius: 28px; border: 1px solid rgba(255,255,255,0.08); background: rgba(17,18,22,0.94); box-shadow: 0 12px 32px rgba(0,0,0,0.32); padding: 0 8px 0 6px; display: flex; align-items: center; gap: 10px">
+      <button aria-label="Pause" style="position: relative; width: 44px; height: 44px; flex-shrink: 0; border-radius: 22px">
+        <svg width="44" height="44" viewBox="0 0 44 44" style="position: absolute; left: 0; top: 0" aria-hidden="true"><circle cx="22" cy="22" r="20" stroke="rgba(255,255,255,0.12)" stroke-width="2.5" fill="none"></circle><circle cx="22" cy="22" r="20" stroke="{{accent}}" stroke-width="2.5" fill="none" stroke-dasharray="45.2 125.7" stroke-linecap="round" transform="rotate(-90 22 22)"></circle></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="#f2f3f6"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="#f2f3f6"></rect></svg>
+      </button>
+      <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+        <div style="font-size: 13px; font-weight: 600; color: #f2f3f6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Coastline</div>
+        <div style="font-size: 11px; color: #9c9da6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Sample Artist  ·  Music</div>
+      </div>
+      <button aria-label="Previous" style="width: 30px; height: 30px; flex-shrink: 0; border-radius: 15px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14" stroke="#e4e5ea" stroke-width="2.4" stroke-linecap="round"></path><path d="M19 6l-9 6 9 6z" fill="#e4e5ea"></path></svg></button>
+      <button aria-label="Next" style="width: 30px; height: 30px; flex-shrink: 0; border-radius: 15px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14" stroke="#e4e5ea" stroke-width="2.4" stroke-linecap="round"></path><path d="M5 6l9 6-9 6z" fill="#e4e5ea"></path></svg></button>
+      <button aria-label="Show lyrics" style="width: 30px; height: 30px; flex-shrink: 0; border-radius: 15px; background: rgba(255,255,255,0.06)"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h10M5 17h12" stroke="#c9ccd3" stroke-width="2" stroke-linecap="round"></path></svg></button>
+    </div>
+
+    <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase; margin-top: 24px">Mini-player · paused</div>
+    <div style="width: 340px; height: 56px; box-sizing: border-box; border-radius: 28px; border: 1px solid rgba(255,255,255,0.08); background: rgba(17,18,22,0.94); padding: 0 8px 0 6px; display: flex; align-items: center; gap: 10px">
+      <button aria-label="Play" style="position: relative; width: 44px; height: 44px; flex-shrink: 0; border-radius: 22px; background: {{accent}}">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="#0d0f14"></path></svg>
+      </button>
+      <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+        <div style="font-size: 13px; font-weight: 600; color: #f2f3f6">Coastline</div>
+        <div style="font-size: 11px; color: #9c9da6">Paused at 1:12</div>
+      </div>
+      <button aria-label="Previous" style="width: 30px; height: 30px; flex-shrink: 0; border-radius: 15px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14" stroke="#e4e5ea" stroke-width="2.4" stroke-linecap="round"></path><path d="M19 6l-9 6 9 6z" fill="#e4e5ea"></path></svg></button>
+      <button aria-label="Next" style="width: 30px; height: 30px; flex-shrink: 0; border-radius: 15px"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14" stroke="#e4e5ea" stroke-width="2.4" stroke-linecap="round"></path><path d="M5 6l9 6-9 6z" fill="#e4e5ea"></path></svg></button>
+      <button aria-label="Show lyrics" style="width: 30px; height: 30px; flex-shrink: 0; border-radius: 15px; background: rgba(255,255,255,0.06)"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h10M5 17h12" stroke="#c9ccd3" stroke-width="2" stroke-linecap="round"></path></svg></button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#8AB4FF","options":["#8AB4FF","#F2B05E","#B79CFF","#6FD3B8"]},"$preview":{"width":1440,"height":460}}'>
+class Component extends DCLogic {
+renderVals() {
+return { accent: this.props.accent ?? '#8AB4FF' };
+}
+}
+</script>
+</body>
+</html>

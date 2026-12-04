@@ -13,6 +13,16 @@ pub struct NowPlaying {
     pub can_play_pause: bool,
     pub can_next: bool,
     pub can_previous: bool,
+    /// Whether the source honours a jump to an arbitrary position. Kept apart
+    /// from the transport flags above because they don't imply each other: a
+    /// live stream happily accepts next/previous but has nowhere to scrub to.
+    pub can_seek: bool,
+    /// Human-readable name of the app this came from ("Spotify", "Google
+    /// Chrome"), when the platform says. Shown as the source indicator.
+    pub source: Option<String>,
+    /// The player's own volume, 0.0–1.0. `None` when the platform can't read
+    /// or set it (GSMTC has no volume API), which hides volume controls.
+    pub volume: Option<f32>,
 }
 
 impl NowPlaying {

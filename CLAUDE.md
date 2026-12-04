@@ -4,87 +4,139 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Lyra is in **early scaffolding**. The module tree in `src/` mirrors the target
-architecture (see below), but almost every type is currently an empty struct or a
-stub function (e.g. `pub struct SyncEngine;`, `parse_lrc` returns `Vec::new()`,
-`main.rs` just prints `"Lyra"`). `ui/main.slint` is a bare `Window` with no content
-and is **not yet wired into the build** — there is no `build.rs` and no
-`slint-build`/`slint-interpreter` build-dependency in `Cargo.toml` yet, so the Slint
-UI does not actually compile into the binary today. When implementing UI work, that
-build-time codegen wiring needs to be added first.
+Lyra is a working always-on-top lyrics overlay plus an optional mini-player
+(v0.4.x). All three media backends are implemented: **Windows** (GSMTC),
+**macOS** (`HybridReader`: the `media-control` CLI, falling back to AppleScript
+when it isn't installed; `brew install media-control`) and **Linux** (MPRIS via
+the `mpris` crate). The Linux backend has only been compiled by CI, not run on a
+real desktop. Phase 1 is implemented but its gate is not fully verified yet (see
+`UPGRADE_PLAN.md`).
 
-The full design intent — including the *why* behind each dependency choice, the
-sync-engine timing model, and the intended build order — lives in **`lyra.md`** at
-the repo root. Read it before implementing any module; it is the spec this codebase
-is scaffolded from, not just background reading.
+Planning docs, in reading order:
+- **`lyra.md`** — the original design spec and the *why* behind dependency
+  choices and the sync timing model.
+- **`IMPLEMENTATION_PLAN.md`** — the Windows MVP build that was actually followed
+  (the MVP pivoted from Linux to Windows).
+- **`upgrades.md`** — long-term product vision.
+- **`UPGRADE_PLAN.md`** — the phased plan against the current code. Check it to
+  see which phase is in progress before starting feature work.
 
 ## Commands
 
 ```sh
-cargo build              # build the project
-cargo run                # run the binary (currently just prints "Lyra")
-cargo test                # run all tests
-cargo test <name>         # run a single test by name (substring match)
-cargo test -p lyra --lib  # run only unit tests in src/ (no integration tests exist yet)
-cargo check               # fast type-check without codegen
-cargo clippy               # lint
+cargo build
+cargo run                               # launches the overlay; logs to stderr in debug
+cargo test                              # all unit tests (headless, no network)
+cargo test <name>                       # single test by substring
+cargo clippy --all-targets -- -D warnings   # what CI enforces
+cargo run --example <name>              # probes in examples/ (gsmtc_probe, lrclib_probe, ...)
 ```
 
-There is no `Cargo.lock` committed yet and no CI config in the repo.
+CI (`.github/workflows/ci.yml`) runs clippy + tests on Windows, macOS and Linux.
+`release.yml` builds Windows/macOS binaries on `v*` tags. `cargo fmt` is not
+enforced (the tree isn't fmt-clean yet).
+
+On Windows the `windows` crate uses a lot of memory to compile, and
+`Cargo.toml` already trims debuginfo for deps. Use `cargo build -j 1` if rustc
+runs out of memory.
+
+## Knowledge graph (graphify)
+
+`graphify-out/` (gitignored) holds a code graph of this repo. Use it for
+"what uses / is affected by X" questions (`graphify affected "X"`,
+`graphify query`, `graphify path "A" "B"`, `graphify explain "X"`), and confirm
+answers against the source, because queries match keywords and can pull in
+unrelated nodes.
+
+Keep it current. The graph is a snapshot and doesn't see uncommitted edits:
+- Run `graphify update .` (code only, no LLM, a few seconds) after changing
+  Rust code and before relying on a graph query, and again at the end of any
+  task that added, removed, renamed or moved symbols or files.
+- The git hooks from `graphify hook install` rebuild it in the background on
+  commit, checkout, merge and rebase (log: `~/.cache/graphify-rebuild.log`).
+  If it's missing in a fresh clone, run `graphify hook install` and then
+  `graphify update .`.
+- `ui/main.slint` and `.lrc` fixtures aren't parsed, so the graph has no UI
+  nodes.
+
+## Design
+
+The UI follows direction A, "Vega", of the redesign canvas:
+https://claude.ai/artifact/KtJPemEKmgP1kJRigZ5G8s (`design/redesign/` is a
+snapshot of it; the `.dc.html` files only render inside that canvas, so edit
+there and copy them again).
+- Lyrics are the hero: previous / current (24 px) / next lines, with track info
+  as one small line. Transport appears on hover and stays visible while paused.
+  The mini-player shows the current lyric line. Unsynced lyrics show a notice
+  instead of the raw text.
+- Colours live in the `Theme` global in `ui/main.slint`; the accent is ice blue
+  (#8AB4FF), not a player's brand colour.
+- Direction C ("Sleeve", tint from the album art) is the plan for Phase 3
+  artwork: change `Theme` from the cover's colours and keep A's layout.
+  Direction B was not chosen.
 
 ## Architecture
 
-Five parts behind clean seams, connected by channels and a trait boundary
-(full detail in `lyra.md`):
-
 ```
-media reader (trait) ──▶ sync engine ──▶ Slint UI (card)
-                             ▲
-   lyrics fetcher ───────────┘   (LRCLIB via ureq + disk cache)
-
-   global hotkey ───────────────▶ Slint UI (show/hide)
+media worker thread ──NowPlaying──▶ ┐
+lyrics worker thread ──lines──────▶ │  frame timer (UI thread, ~15 fps)
+overlay seek / transport callbacks ▶ ┘     │
+                                           ▼
+                           PlaybackController (pure) ──PlaybackState──▶ OverlayPresenter ──▶ Slint
 ```
 
-- **`src/domain.rs`** — shared core types (`NowPlaying`). This is the data contract
-  between the media layer and the sync engine.
-- **`src/media/`** — the `MediaReader` trait (`poll() -> anyhow::Result<Option<NowPlaying>>`)
-  plus one implementation per OS, gated by `#[cfg(target_os)]`: `linux.rs` (MPRIS via
-  the `mpris` crate — the only backend targeted for the MVP), `windows.rs` (GSMTC,
-  post-MVP), `macos.rs` (MediaRemote via objc2, post-MVP, private-API risk). Each
-  reader polls on its own thread and pushes updates over a channel — no reader may
-  block the UI thread.
-- **`src/sync/engine.rs`** — the `SyncEngine`: pure, no I/O, unit-testable in
-  isolation. Interpolates playback position between polls
-  (`interpolated = last.position_ms + last.received_at.elapsed()`), picks the active
-  lyric line (last line with `time_ms <= interpolated_position`), and handles seek
-  detection (snap on a sharp jump) vs. drift correction (ease toward reported
-  position on a normal poll). This is the trickiest piece of logic in the project —
-  see "The sync model" in `lyra.md` for the exact rules before touching it.
-- **`src/lyrics/`** — `fetcher.rs` queries LRCLIB (`GET lrclib.net/api/get`) via
-  `ureq`, matching on title + artist + duration; `parser.rs` is a small hand-rolled
-  LRC parser (intentionally no parsing crate) producing `Vec<LyricLine>` sorted by
-  `time_ms`; `cache.rs` persists fetched lyrics to disk (via `directories`), checked
-  before any network call.
-- **`src/overlay/`** — the Slint-backed always-on-top card window (bottom-right,
-  semi-opaque, frameless, click-through, draggable, remembers last position). Driven
-  from Rust via a Slint weak handle / `invoke_from_event_loop` so cross-thread
-  updates land safely on the UI event loop.
-- **`src/hotkey/`** — global show/hide toggle via the `global-hotkey` crate,
-  independent of window focus.
-- **`src/app.rs`** — intended wiring point that assembles the above into the running
-  app; currently an empty `run()`.
+- **`src/app.rs`** — wiring only: loads settings, spawns workers, builds the
+  overlay, runs the frame loop. `app/workers.rs` holds the media-poll and
+  lyrics-fetch threads; `app/system.rs` the tray, global hotkey and Unix
+  signal handler.
+- **`src/playback.rs`** — `PlaybackController`, the hub. No threads, channels or
+  UI: side effects come back as return values (`Option<TrackId>` = fetch lyrics,
+  `Option<MediaCommand>` = forward a seek). Emits one `PlaybackState` snapshot
+  per frame. New consumers (mini-player, notifications, history) should render
+  from this snapshot rather than re-deriving state. Unit-tested.
+- **`src/sync/engine.rs`** — `SyncEngine`: position interpolation, seek snap vs.
+  drift ease, active-line selection. Pure and unit-tested; read "The sync model"
+  in `lyra.md` before changing it.
+- **`src/overlay/`** — `OverlayWindow` (window creation, drag, geometry
+  persistence), `presenter.rs` (`OverlayPresenter`: the only code that knows the
+  Slint property layout, including the three-row lyric rotation: previous /
+  current / next, each row keeping its text while its role changes),
+  `screen.rs` (keep-on-screen, macOS window config), `mini.rs` (the
+  mini-player, also rendered from `PlaybackState`, with its own saved geometry).
+  UI is `ui/main.slint`, compiled by `build.rs`.
+- **`src/media/`** — `MediaReader` trait (`poll`, `execute(MediaCommand)`, plus
+  default-implemented `sources` / `set_preferred_source` for multi-session
+  backends) and a `PlatformReader` alias per OS, so `app` never needs its own
+  `#[cfg]`. Media sources are picked from the tray, and the choice is saved to
+  `settings.media.preferred_source`. On macOS a source id is a bundle id;
+  `HybridReader` reads the system session through `media-control` and any
+  other player through AppleScript (only the players in `SCRIPTABLE`), and
+  commands go to whichever player the last `poll` showed. A source that isn't running falls back to
+  the current session. Volume commands only work where the platform supports
+  them: MPRIS yes, GSMTC no, macOS only for Music, Spotify and TV (through
+  AppleScript's `sound volume`; `media-control` has no volume).
+- **`src/lyrics/`** — `fetcher.rs` (LRCLIB get → LRCLIB search → lyrics.ovh),
+  hand-rolled `parser.rs` (LRC), `cache.rs` (versioned JSON entries keyed by an
+  FNV-1a hash — **never** `DefaultHasher`, which isn't stable across Rust
+  releases; bump `SCHEMA_VERSION` when the entry format changes).
+- **`src/settings.rs`** — `SettingsStore`: JSON in the platform config dir,
+  atomic write. Every field must `#[serde(default)]` so old files keep loading.
+  Holds overlay and mini-player geometry, the preferred media source, and the
+  global hotkeys (overlay/mini-player toggle, transport, volume) in
+  `global-hotkey` accelerator syntax, e.g. `"Ctrl+Shift+L"`. If a binding is
+  invalid, it's skipped and the other hotkeys still register.
+- **`src/cache/`** — `AppCache`: the platform cache dir (lyrics, log file).
+- **`src/logging.rs`** — `crate::log!` macro → stderr + rotating file in the
+  cache dir (release builds have no console).
 
-### Threading model
+### Threading rules
 
-Slint owns the UI event loop on the main thread. The media reader and the lyrics
-fetcher (blocking `ureq`) each run on their own worker thread and communicate with
-the UI via channels — never call into Slint UI state directly from a worker thread.
+Slint owns the event loop on the main thread. Media reader and lyrics fetcher
+(blocking `ureq`) run on their own threads and talk to the UI only through
+`mpsc` channels drained by the frame timer — never touch Slint state from a
+worker. Tray and hotkey managers must be created on the UI thread and kept alive.
 
-### Recommended build/implementation order
+### Track identity
 
-Per `lyra.md`, implement in this sequence so each step de-risks the next: (1) sync
-engine + LRC parser as pure, headless, `cargo test`-able code; (2) the Linux MPRIS
-reader, validated by printing to stdout; (3) wire reader + sync engine + LRCLIB
-together, still stdout-only; (4) replace stdout with the Slint card; (5) add the
-global hotkey toggle and polish. The MVP targets **Linux only** — Windows/macOS
-media backends are designed for (the trait boundary) but not implemented.
+Tracks are compared by `(title, artist)` only — some GSMTC sources jitter
+`duration_ms` poll-to-poll. See `playback::same_track`.

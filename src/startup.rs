@@ -1,3 +1,7 @@
+//! Windows "Run on startup": a `Lyra` value under the per-user
+//! `...\CurrentVersion\Run` registry key, pointing at the running executable.
+//! Per-user, so it needs no admin rights. Toggled from the tray.
+
 use std::io::ErrorKind;
 
 use anyhow::Context;

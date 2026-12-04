@@ -5,11 +5,8 @@
 //! unplugged. Combined with a frameless window there is no titlebar to grab,
 //! which would leave the card invisible and unrecoverable.
 
-use crate::overlay::MainWindow;
-
 #[cfg(target_os = "windows")]
-pub fn ensure_on_screen(window: &MainWindow) {
-    use slint::ComponentHandle;
+pub fn ensure_on_screen(window: &slint::Window) {
     use windows::Win32::Foundation::{POINT, RECT};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONULL,
@@ -20,8 +17,8 @@ pub fn ensure_on_screen(window: &MainWindow) {
     // exactly the space the monitor APIs work in — no scale-factor conversion
     // needed, and none of the logical/physical confusion that bit the geometry
     // round-trip.
-    let position = window.window().position();
-    let size = window.window().size();
+    let position = window.position();
+    let size = window.size();
     let rect = RECT {
         left: position.x,
         top: position.y,
@@ -56,10 +53,67 @@ pub fn ensure_on_screen(window: &MainWindow) {
         position.x,
         position.y
     );
-    window
-        .window()
-        .set_position(slint::PhysicalPosition::new(x, y));
+    window.set_position(slint::PhysicalPosition::new(x, y));
 }
 
-#[cfg(not(target_os = "windows"))]
-pub fn ensure_on_screen(_window: &MainWindow) {}
+#[cfg(target_os = "macos")]
+pub fn ensure_on_screen(_window: &slint::Window) {
+    configure_macos_window(false);
+}
+
+/// Called once after the window has been fully realized on the event loop so
+/// `NSApplication.windows` is populated. Applies collection behaviour, level,
+/// and — only on this single deferred call — `orderFrontRegardless` to push
+/// the window into the current Space without stealing keyboard focus on every
+/// subsequent poll tick.
+#[cfg(target_os = "macos")]
+pub fn finalize_macos_window() {
+    configure_macos_window(true);
+}
+
+#[cfg(target_os = "macos")]
+fn configure_macos_window(order_front: bool) {
+    use objc2::MainThreadMarker;
+    use objc2::rc::autoreleasepool;
+    use objc2_app_kit::{
+        NSApplication, NSApplicationActivationPolicy, NSScreenSaverWindowLevel,
+        NSWindowCollectionBehavior,
+    };
+
+    autoreleasepool(|_| {
+        let Some(mtm) = MainThreadMarker::new() else {
+            crate::log!("could not get main-thread marker for macOS window configuration");
+            return;
+        };
+        let app = NSApplication::sharedApplication(mtm);
+        let _ = app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+        let windows = app.windows();
+        let count = windows.count();
+        for index in 0..count {
+            let window = windows.objectAtIndex(index);
+            let title = window.title().to_string();
+            if title != "Lyra" {
+                continue;
+            }
+            let behavior = window.collectionBehavior()
+                | NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::CanJoinAllApplications
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::FullScreenAuxiliary;
+            window.setCollectionBehavior(behavior);
+            // Screen-saver level keeps the lyric card visible in fullscreen
+            // app Spaces which sit above normal floating/status levels.
+            window.setLevel(NSScreenSaverWindowLevel);
+            window.setCanHide(false);
+            window.setHidesOnDeactivate(false);
+            if order_front {
+                // Only called once after realization — repeated calls would
+                // steal focus / trigger the macOS spinning-wait cursor.
+                window.orderFrontRegardless();
+            }
+        }
+    });
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn ensure_on_screen(_window: &slint::Window) {}
