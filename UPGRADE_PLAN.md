@@ -10,30 +10,44 @@ start the next phase until the current gate passes for real (build/test/run).
 
 ---
 
-## Current state (v0.4.0)
+## Current state (after Phase 1, PR #2)
+
+Phase 0 is complete, and Phase 1 is built and verified on Windows and macOS.
+Only the Linux part of its gate is left. The original v0.4.0 baseline this plan was measured against is
+summarised at the end of this section.
 
 | Area (from `upgrades.md`) | Status | Evidence |
 |---|---|---|
-| Media sessions — Windows, macOS | ✅ Done | `src/media/windows.rs` (GSMTC), `src/media/macos.rs` + `mediaremote.rs` |
+| Media sessions — Windows, macOS, Linux | ✅ Done; Linux CI-only | `src/media/windows.rs` (GSMTC), `macos.rs` + `mediaremote.rs` (`HybridReader`: `media-control` → AppleScript), `linux.rs` (MPRIS). The Linux backend hasn't been run on a real desktop yet. |
 | Play/pause, next, previous, seek | ✅ Done | `MediaCommand` + `can_*` flags in `src/domain.rs` |
+| Multiple sessions + source selection | ✅ Done | `MediaReader::sources` / `set_preferred_source` on all three backends; the choice is saved in `settings.media.preferred_source`. On macOS the sources are the system session's app plus every scriptable player with a track (Music, Spotify, TV, VLC, Firefox YouTube Music), keyed by bundle id. A preferred app that isn't the system session can only be followed if it's one of those scriptable players. |
+| Volume control | ✅ Linux + macOS | `MediaCommand::AdjustVolume`: MPRIS in `linux.rs`; on macOS, AppleScript `sound volume` for Music, Spotify and TV (`media-control` has none). GSMTC has no volume API. The mini-player changes it by scrolling over the card (no buttons), and the lyric line shows the level for a moment. The media worker merges queued steps so a fast scroll doesn't lag. |
 | Lyrics: LRCLIB → lyrics.ovh fallback | ✅ Done | `src/lyrics/fetcher.rs` |
-| Local lyrics cache | ✅ Done, fragile | `src/lyrics/cache.rs` keys files with `DefaultHasher` (not stable across Rust versions — a toolchain bump can silently invalidate the cache); entries are unversioned bare `Vec<LyricLine>` JSON |
-| Synced overlay, drag/resize, remembered position | ✅ Done | `src/overlay/mod.rs`, `ui/main.slint` |
-| Global hotkey, tray | ✅ Done, hardcoded | `src/hotkey/mod.rs` — Ctrl+Shift+L only |
-| Persistent settings | 🟡 Partial | Only window geometry, ad hoc inside `src/overlay/mod.rs` |
-| Previous / current / next lines | 🟡 Partial | Two-line display (current + next) |
-| **Linux (MPRIS)** | ❌ Missing — build likely broken | `src/media/linux.rs` is 1 line; `src/media/mod.rs` has no Linux `PlatformReader`, but `src/app.rs` imports it unconditionally |
-| Mini-player, modes, artwork, themes, notifications, history, visualizer, word sync, translation, AI, plugins | ❌ Not started | — |
+| Local lyrics cache | ✅ Done | `src/lyrics/cache.rs`: FNV-1a keys and versioned entries (`SCHEMA_VERSION` = 1, `lyrics-v1-*.json`) |
+| Synced overlay, drag/resize, remembered position | ✅ Done | `src/overlay/`, `ui/main.slint` |
+| Playback-state hub | ✅ Done | `src/playback.rs` (`PlaybackController` → `PlaybackState`); `app.rs` is wiring only |
+| Persistent settings | ✅ Done | `src/settings.rs` (`SettingsStore`: atomic JSON, `#[serde(default)]` on every field) |
+| Global hotkeys, tray | ✅ Done, configurable | `src/hotkey/mod.rs`: overlay/mini-player toggles, transport and volume, all read from settings. Invalid bindings are skipped. |
+| Mini-player | ✅ Done | `src/overlay/mini.rs`, `MiniPlayer` in `ui/main.slint`. It has its own saved geometry and shows a letter tile in place of artwork. |
+| CI | ✅ Done | `.github/workflows/ci.yml`: clippy `-D warnings` + tests on Windows, macOS, Linux |
+| Previous / current / next lines | ✅ Done (fixed at 3) | Vega redesign: `SyncEngine::previous_line`, three-row rotation in `overlay/presenter.rs`. Configurable line count and manual scroll are still Phase 2. |
+| Logging | 🟡 Unchanged | Still `src/logging.rs`. Switching to `tracing` is an open decision (see below). |
+| Artwork, modes, themes, notifications, history, visualizer, word sync, translation, AI, plugins | ❌ Not started | Phases 2–5 |
 
-### Structural blockers
+### Outstanding
 
-- `app.rs::run()` is a ~280-line function owning every channel, the UI timer,
-  and the lyric animation. Every new consumer of playback state (mini-player,
-  notifications, history) would otherwise be bolted onto it.
-- No settings module.
-- CI (`.github/workflows/release.yml`) only builds releases — no `cargo test` or
-  `clippy` job.
-- `CLAUDE.md` is stale (describes scaffolding / Linux-first).
+- **Phase 1 gate, Linux only** (needs a Linux desktop): run MPRIS, volume and
+  scroll-to-change volume on a real desktop, starting with
+  `cargo run --example media_sources_probe`; confirm the same track syncs
+  there too. Everything else in the gate is verified on Windows and macOS.
+
+### v0.4.0 baseline (historical)
+
+When this plan was written, Linux didn't build (no `PlatformReader`), `app.rs::run()`
+was a ~280-line function that owned all state, there was no settings module
+(geometry was saved ad hoc and Ctrl+Shift+L was hardcoded), the cache used
+`DefaultHasher` with unversioned entries, CI only built releases, and
+`CLAUDE.md` was stale. Phase 0 fixed all of these.
 
 ---
 
@@ -84,7 +98,7 @@ entries are ignored or migrated cleanly, never crash.
 
 ## Phase 1 — Complete Core Companion
 
-**Status: 🟡 implemented, gate partly verified** (PR #2, branch `phase-1-core`).
+**Status: 🟡 done except the Linux check** (PR #2, branch `phase-1-core`).
 All scope items built; CI (clippy `-D warnings` + tests) green on Windows,
 macOS and Linux.
 
@@ -94,10 +108,48 @@ source falls back to current; mini-player opens, renders, saves its own
 geometry, expand/close work; overlay unchanged after the `TransportControls`
 refactor.
 
-Outstanding before the gate passes (needs hardware not available here):
-- MPRIS reader and volume on a real Linux desktop (compiled by CI only).
-- Switching between two simultaneously playing sources via the tray.
-- Mini-player volume controls (only appear where volume is supported, i.e. Linux).
+Verified live on macOS (with `media-control`): track detected, lyrics load
+from cache, and the active line and progress match Music's own position, also
+when Lyra starts partway through a track. Two fixes went in for this:
+- macOS source selection (`HybridReader::sources` / `set_preferred_source`),
+  which was missing.
+- `media-control` positions are stamped with `timestampEpochMicros`, which the
+  adapter ignored, so starting mid-track showed the position of the last event
+  (minutes stale). Playing positions are now advanced to the present.
+Two players at once on macOS (YouTube Music in Firefox via `media-control`,
+plus Music via AppleScript): both are listed in the tray, picking Music from the
+tray switches the overlay and lyrics and saves `preferred_source`, and after a
+restart Lyra comes back on Music even though Firefox holds the system session.
+This found a startup bug on every platform: the saved source was applied after
+the media thread's first poll, so startup briefly showed (and fetched lyrics
+for) the automatic session. `app/workers.rs` now applies queued requests first.
+
+A second bug showed up when following Firefox while Music took the system
+session. Firefox could then only be read from its window title, which has no
+artist, duration or position, and splits track names containing " - " the wrong
+way. So the overlay jumped to a bogus, artist-less "track" with unsynced
+lyrics. `HybridReader` now remembers each app's last system-session reading and
+fills in a title-only reading from it when the track matches
+(`enrich_from_known`). Verified live. Known limits, all from macOS exposing only
+one session: a track change in a browser that doesn't hold the session shows
+title-only data, pausing it there isn't detected, and its transport controls
+stay disabled.
+
+`cargo run --example media_sources_probe` lists sources and polls each one, on
+any OS. On macOS with one player it showed a single deduplicated source, and an
+absent preferred source fell back to automatic.
+
+Volume on macOS (beyond the plan, which only asked for MPRIS): AppleScript
+`sound volume` for Music, Spotify and TV. In the mini-player it's a scroll over
+the card rather than buttons, which crowded the hovered row; the lyric line
+shows the level for a moment. A fast scroll first kept changing the volume for
+seconds afterwards, because the media worker ran one queued command per poll
+cycle; it now takes all queued requests at once and merges volume steps
+(`workers::coalesce`). Verified live with Music.
+
+Outstanding before the gate passes:
+- MPRIS reader, volume and scroll-to-change volume on a real Linux desktop
+  (compiled by CI only). Start with `media_sources_probe` there.
 
 **Scope**
 
@@ -151,7 +203,11 @@ is configurable.
 
 - **Artwork:** add an artwork field to `NowPlaying` (GSMTC thumbnail, MPRIS
   `artUrl`, macOS now-playing artwork). Dominant-color extraction → dynamic
-  themes with smooth transitions and user override.
+  themes with smooth transitions and user override. This is the redesign's
+  direction C ("Sleeve", `design/redesign/C-Sleeve.dc.html`): tint the card
+  and mini-player from the cover, replace the mini-player's letter tile with the
+  artwork, and keep A's layout. Drive it through the `Theme` global in
+  `ui/main.slint`.
 - **Overlay modes:** compact, expanded, artwork, karaoke; mode switch via hotkey.
 - **Customization:** fonts, sizes, colors, highlight color, spacing, alignment,
   opacity, light/dark, blur where supported — all stored in settings.
