@@ -365,6 +365,25 @@ export component MainWindow inherits Window {
     property <bool> compact: mode == 0;
     property <bool> artwork-mode: mode == 2;
     property <TextHorizontalAlignment> lyric-align: artwork-mode ? left : center;
+    // Briefly true after a mode change: the layouts fade out while Rust
+    // morphs the window, then the new one fades in.
+    property <bool> switching;
+    switch-timer := Timer {
+        interval: 200ms;
+        running: false;
+        triggered => {
+            root.switching = false;
+            self.stop();
+        }
+    }
+    changed mode => {
+        root.switching = true;
+        if (switch-timer.running) {
+            switch-timer.restart();
+        } else {
+            switch-timer.start();
+        }
+    }
     title: "Lyra";
     always-on-top: true;
     no-frame: true;
@@ -516,20 +535,40 @@ export component MainWindow inherits Window {
             // The expanded and artwork layouts. Compact mode draws its own
             // strip below instead, so this is hidden there.
             Rectangle {
-            visible: !compact;
+            opacity: compact || switching ? 0.0 : 1.0;
+            visible: self.opacity > 0.01;
+            animate opacity {
+                duration: 140ms;
+                easing: ease-in-out;
+            }
             HorizontalLayout {
             padding-left: artwork-mode ? 14px : 22px;
             padding-right: 16px;
             padding-top: compact ? 8px : 12px;
             padding-bottom: compact ? 8px : 14px;
-            spacing: 18px;
+            animate padding-left {
+                duration: 260ms;
+                easing: ease-out;
+            }
 
             // Artwork mode: the cover. A fixed size rather than one taken
             // from the window's height, which would feed back into the
             // layout that sets that height.
-            if artwork-mode: VerticalLayout {
-                alignment: center;
+            // Always there, 0 wide outside artwork mode, so switching to it
+            // slides the cover in. The gap after it is part of its width.
+            Rectangle {
+                width: artwork-mode ? 186px : 0px;
+                // Grows with the window during the morph, so it never forces
+                // the window taller than the morph has reached.
+                min-height: artwork-mode ? 168px : 0px;
+                clip: true;
+                animate width, min-height {
+                    duration: 260ms;
+                    easing: ease-out;
+                }
                 Rectangle {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
                     width: 168px;
                     height: 168px;
                     border-radius: 12px;
@@ -555,8 +594,12 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 // Track info: one quiet line, so the lyrics get the space.
                 // Compact mode drops it; hovering there shows the row below.
-                if !compact: HorizontalLayout {
-                    height: 30px;
+                HorizontalLayout {
+                    height: compact ? 0px : 30px;
+                    animate height {
+                        duration: 260ms;
+                        easing: ease-out;
+                    }
                     spacing: 8px;
 
                     VerticalLayout {
@@ -630,6 +673,10 @@ export component MainWindow inherits Window {
                     // Sole stretchy row, so growing the window gives the
                     // lyrics extra height instead of padding the gaps.
                     min-height: compact ? 24px : 72px;
+                    animate min-height {
+                        duration: 260ms;
+                        easing: ease-out;
+                    }
                     vertical-stretch: 1;
 
                     // Invisible rulers, not visible rows: each holds the line
@@ -897,9 +944,15 @@ export component MainWindow inherits Window {
             // Compact mode: one line of lyrics, and on hover (or while
             // paused) the track and transport in its place. A 2 px progress
             // line runs along the bottom either way.
-            if compact: Rectangle {
+            Rectangle {
                 width: 100%;
                 height: 100%;
+                opacity: compact && !switching ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate opacity {
+                    duration: 140ms;
+                    easing: ease-in-out;
+                }
 
                 // At rest: the current line.
                 Rectangle {

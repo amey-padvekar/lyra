@@ -50,6 +50,8 @@ pub struct OverlayWindow {
     window: MainWindow,
     /// Saves the card's geometry into the current mode's slot.
     geometry_watcher: geometry::GeometryWatch,
+    /// Steps the window through a mode change's resize.
+    morph_timer: Rc<slint::Timer>,
 }
 
 impl OverlayWindow {
@@ -97,22 +99,20 @@ impl OverlayWindow {
         Ok(Self {
             window,
             geometry_watcher: watcher,
+            morph_timer: Rc::new(slint::Timer::default()),
         })
     }
 
-    /// Switches the card's layout. `saved` is the new mode's remembered
-    /// geometry; without one the card keeps its position and takes the
-    /// mode's default size.
+    /// Switches the card's layout, morphing the window to the new mode's
+    /// remembered geometry (`saved`), or to its default size centred on the
+    /// card. The layouts cross-fade in `main.slint` meanwhile.
     pub fn set_mode(&self, mode: OverlayMode, saved: Option<WindowGeometry>) {
-        let window = self.window.window();
+        let target = saved.unwrap_or_else(|| {
+            let (width, height) = mode.default_size();
+            geometry::centred_on(geometry::current(self.window.window()), width, height)
+        });
         self.window.set_mode(mode_index(mode));
-        match saved {
-            Some(geometry) => geometry::restore(window, Some(geometry)),
-            None => {
-                let (width, height) = mode.default_size();
-                window.set_size(slint::LogicalSize::new(width, height));
-            }
-        }
+        geometry::morph(self.window.as_weak(), target, &self.morph_timer);
         self.geometry_watcher.retarget(slot_for(mode), saved);
     }
 

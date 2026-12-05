@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
 
@@ -15,6 +15,11 @@ const GEOMETRY_POLL: Duration = Duration::from_millis(250);
 /// emit a continuous stream of geometry changes, so waiting for it to settle
 /// turns a whole gesture into one write instead of one per frame.
 const SETTLE_SAMPLES: u32 = 2;
+
+/// How long a mode change takes to reshape the window.
+const MORPH_DURATION: Duration = Duration::from_millis(260);
+/// About one frame at 60 Hz.
+const MORPH_STEP: Duration = Duration::from_millis(16);
 
 /// Which settings field a window's geometry is stored in.
 pub type GeometrySlot = fn(&mut Settings) -> &mut Option<WindowGeometry>;
@@ -138,6 +143,90 @@ impl GeometryTracker {
     }
 }
 
+/// The window's current position and size in logical pixels.
+pub fn current(window: &slint::Window) -> WindowGeometry {
+    let position = logical_position(window);
+    let size = slint::LogicalSize::from_physical(window.size(), window.scale_factor());
+    WindowGeometry {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    }
+}
+
+/// Moves and resizes the window to `target` over `MORPH_DURATION`, easing
+/// out, one step per frame on `timer`. Starting again mid-way picks up from
+/// wherever the window is.
+pub fn morph<C: ComponentHandle + 'static>(component: slint::Weak<C>, target: WindowGeometry, timer: &Rc<slint::Timer>) {
+    let Some(start) = component.upgrade().map(|c| current(c.window())) else {
+        return;
+    };
+    let started = Instant::now();
+    let this_timer = Rc::downgrade(timer);
+    timer.start(slint::TimerMode::Repeated, MORPH_STEP, move || {
+        let Some(component) = component.upgrade() else {
+            return;
+        };
+        let t = (started.elapsed().as_secs_f32() / MORPH_DURATION.as_secs_f32()).min(1.0);
+        let step = morph_step(start, target, t);
+        let window = component.window();
+        window.set_position(slint::LogicalPosition::new(step.x, step.y));
+        window.set_size(slint::LogicalSize::new(step.width, step.height));
+        if t >= 1.0
+            && let Some(timer) = this_timer.upgrade()
+        {
+            timer.stop();
+        }
+    });
+}
+
+/// Where the window is at `t` (0–1) of a morph: cubic ease-out, rounded to
+/// whole pixels so the edges don't shimmer.
+fn morph_step(from: WindowGeometry, to: WindowGeometry, t: f32) -> WindowGeometry {
+    let eased = 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3);
+    let lerp = |a: f32, b: f32| (a + (b - a) * eased).round();
+    WindowGeometry {
+        x: lerp(from.x, to.x),
+        y: lerp(from.y, to.y),
+        width: lerp(from.width, to.width),
+        height: lerp(from.height, to.height),
+    }
+}
+
+/// Keeps a resized window centred on where it was.
+pub fn centred_on(around: WindowGeometry, width: f32, height: f32) -> WindowGeometry {
+    WindowGeometry {
+        x: (around.x + (around.width - width) / 2.0).round(),
+        y: (around.y + (around.height - height) / 2.0).round(),
+        width,
+        height,
+    }
+}
+
 fn logical_position(window: &slint::Window) -> slint::LogicalPosition {
     slint::LogicalPosition::from_physical(window.position(), window.scale_factor())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_morph_eases_out_and_lands_exactly() {
+        let from = WindowGeometry { x: 100.0, y: 100.0, width: 440.0, height: 280.0 };
+        let to = WindowGeometry { x: 60.0, y: 208.0, width: 520.0, height: 64.0 };
+        assert_eq!(morph_step(from, to, 0.0), from);
+        assert_eq!(morph_step(from, to, 1.0), to);
+        // Ease-out: well past halfway at the midpoint.
+        let mid = morph_step(from, to, 0.5);
+        assert!(mid.width > 500.0 && mid.width < 520.0, "{mid:?}");
+    }
+
+    #[test]
+    fn a_new_size_stays_centred() {
+        let card = WindowGeometry { x: 100.0, y: 100.0, width: 440.0, height: 280.0 };
+        let strip = centred_on(card, 520.0, 64.0);
+        assert_eq!((strip.x, strip.y), (60.0, 208.0));
+    }
 }
