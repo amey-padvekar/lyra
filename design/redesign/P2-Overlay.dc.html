@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phase 2 overlay states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+button{font:inherit;border:0;padding:0;cursor:pointer;background:transparent;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.w{transition:color .18s ease}
+@media (prefers-reduced-motion: reduce){.w{transition:none}}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; padding: 40px; background: #2b2d33; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 40px">
+
+  <div style="display: flex; gap: 40px; align-items: flex-start">
+
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: center; gap: 10px">
+        <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">Karaoke · word by word</div>
+        <button aria-label="{{ toggleLabel }}" onClick="{{ toggle }}" style="height: 24px; padding: 0 10px; border-radius: 12px; background: rgba(255,255,255,0.10); color: #dcdde2; font-size: 11px; font-weight: 600">{{ toggleText }}</button>
+      </div>
+      <div style="width: 440px; height: 296px; box-sizing: border-box; border-radius: 20px; border: 1px solid rgba(255,255,255,0.08); background: rgba(17,18,22,0.95); box-shadow: 0 16px 40px rgba(0,0,0,0.35); padding: 12px 20px 20px; display: flex; flex-direction: column">
+        <div style="height: 44px; display: flex; align-items: center; gap: 8px; font-size: 12px">
+          <div style="width: 6px; height: 6px; border-radius: 3px; background: {{accent}}"></div>
+          <span style="font-weight: 600; color: #dcdde2">Coastline</span>
+          <span style="color: #9c9da6">Sample Artist</span>
+          <span style="margin-left: auto; color: #9c9da6; font-size: 11px">Music</span>
+        </div>
+        <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; text-align: center">
+          <div style="font-size: 15px; color: rgba(255,255,255,0.50)">the radio was playing something old</div>
+          <div style="font-size: 24px; font-weight: 650; line-height: 1.25">
+            <sc-for list="{{ words }}" as="word" hint-placeholder-count="5"><span class="w" style="color: {{ word.color }}">{{ word.text }} </span></sc-for>
+          </div>
+          <div style="font-size: 16px; color: rgba(255,255,255,0.62)">chasing headlights down the coast</div>
+        </div>
+        <div style="height: 3px; border-radius: 2px; background: rgba(255,255,255,0.12)"><div style="width: 36%; height: 3px; border-radius: 2px; background: {{accent}}"></div></div>
+      </div>
+      <div style="width: 440px; font-size: 12px; line-height: 1.5; color: #a6a7b0">Sung words turn white, the rest stay dim. Only when the lyrics have word timings; otherwise the whole line lights up as today.</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">Timing nudged · shown for a second</div>
+      <div style="width: 440px; height: 296px; box-sizing: border-box; border-radius: 20px; border: 1px solid rgba(255,255,255,0.08); background: rgba(17,18,22,0.95); box-shadow: 0 16px 40px rgba(0,0,0,0.35); padding: 12px 20px 20px; display: flex; flex-direction: column">
+        <div style="height: 44px; display: flex; align-items: center; gap: 8px; font-size: 12px">
+          <div style="width: 6px; height: 6px; border-radius: 3px; background: {{accent}}"></div>
+          <span style="font-weight: 600; color: {{accent}}">Lyrics 0.5 s earlier</span>
+          <span style="color: #9c9da6">for this song</span>
+          <span style="margin-left: auto; color: #9c9da6; font-size: 11px; font-variant-numeric: tabular-nums">−0.5 s</span>
+        </div>
+        <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; text-align: center">
+          <div style="font-size: 15px; color: rgba(255,255,255,0.50)">the radio was playing something old</div>
+          <div style="font-size: 24px; font-weight: 650; line-height: 1.25; color: #ffffff">We were running out of daylight</div>
+          <div style="font-size: 16px; color: rgba(255,255,255,0.62)">chasing headlights down the coast</div>
+        </div>
+        <div style="height: 3px; border-radius: 2px; background: rgba(255,255,255,0.12)"><div style="width: 36%; height: 3px; border-radius: 2px; background: {{accent}}"></div></div>
+      </div>
+      <div style="width: 440px; font-size: 12px; line-height: 1.5; color: #a6a7b0">Hotkeys or the tray nudge by 0.5 s. The track line says what changed, then goes back to title and artist, like volume does in the mini-player.</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">No lyrics found</div>
+      <div style="width: 440px; height: 296px; box-sizing: border-box; border-radius: 20px; border: 1px solid rgba(255,255,255,0.14); background: rgba(17,18,22,0.97); box-shadow: 0 16px 40px rgba(0,0,0,0.35); padding: 12px 20px 20px; display: flex; flex-direction: column">
+        <div style="height: 44px; display: flex; align-items: center; gap: 8px; font-size: 12px">
+          <div style="width: 6px; height: 6px; border-radius: 3px; background: #9c9da6"></div>
+          <span style="font-weight: 600; color: #dcdde2">Paper Lanterns</span>
+          <span style="color: #9c9da6">Another Artist</span>
+          <span style="margin-left: auto; color: #9c9da6; font-size: 11px">Spotify</span>
+        </div>
+        <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; text-align: center">
+          <div style="font-size: 17px; font-weight: 600; color: #dcdde2">No lyrics found for this song</div>
+          <div style="display: flex; gap: 8px">
+            <button style="height: 36px; padding: 0 16px; border-radius: 18px; background: {{accent}}; color: #0d0f14; font-size: 13px; font-weight: 600">Search lyrics</button>
+            <button style="height: 36px; padding: 0 16px; border-radius: 18px; background: rgba(255,255,255,0.08); color: #ffffff; font-size: 13px; font-weight: 600">Load .lrc file</button>
+          </div>
+        </div>
+        <div style="height: 3px; border-radius: 2px; background: rgba(255,255,255,0.12)"><div style="width: 62%; height: 3px; border-radius: 2px; background: {{accent}}"></div></div>
+      </div>
+      <div style="width: 440px; font-size: 12px; line-height: 1.5; color: #a6a7b0">Replaces an empty card. The same two buttons appear under the unsynced-lyrics notice.</div>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 40px; align-items: flex-start">
+
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">5 lines · setting: 3 / 5 / 7</div>
+      <div style="width: 440px; height: 360px; box-sizing: border-box; border-radius: 20px; border: 1px solid rgba(255,255,255,0.08); background: rgba(17,18,22,0.95); box-shadow: 0 16px 40px rgba(0,0,0,0.35); padding: 12px 20px 20px; display: flex; flex-direction: column">
+        <div style="height: 44px; display: flex; align-items: center; gap: 8px; font-size: 12px">
+          <div style="width: 6px; height: 6px; border-radius: 3px; background: {{accent}}"></div>
+          <span style="font-weight: 600; color: #dcdde2">Coastline</span>
+          <span style="color: #9c9da6">Sample Artist</span>
+          <span style="margin-left: auto; color: #9c9da6; font-size: 11px">Music</span>
+        </div>
+        <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; text-align: center">
+          <div style="font-size: 14px; color: rgba(255,255,255,0.30)">we left the city before morning</div>
+          <div style="font-size: 15px; color: rgba(255,255,255,0.50)">the radio was playing something old</div>
+          <div style="font-size: 24px; font-weight: 650; line-height: 1.25; color: #ffffff">We were running out of daylight</div>
+          <div style="font-size: 16px; color: rgba(255,255,255,0.62)">chasing headlights down the coast</div>
+          <div style="font-size: 14px; color: rgba(255,255,255,0.36)">and every mile felt like a promise</div>
+        </div>
+        <div style="height: 3px; border-radius: 2px; background: rgba(255,255,255,0.12)"><div style="width: 36%; height: 3px; border-radius: 2px; background: {{accent}}"></div></div>
+      </div>
+      <div style="width: 440px; font-size: 12px; line-height: 1.5; color: #a6a7b0">Outer lines get smaller and fainter. The card grows by about 64 px for 5 lines and 128 px for 7.</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">Scrolled back through the song</div>
+      <div style="position: relative; width: 440px; height: 360px; box-sizing: border-box; border-radius: 20px; border: 1px solid rgba(255,255,255,0.14); background: rgba(17,18,22,0.97); box-shadow: 0 16px 40px rgba(0,0,0,0.35); padding: 12px 20px 20px; display: flex; flex-direction: column; overflow: hidden">
+        <div style="height: 44px; display: flex; align-items: center; gap: 8px; font-size: 12px">
+          <div style="width: 6px; height: 6px; border-radius: 3px; background: {{accent}}"></div>
+          <span style="font-weight: 600; color: #dcdde2">Coastline</span>
+          <span style="color: #9c9da6">Sample Artist</span>
+          <span style="margin-left: auto; color: #9c9da6; font-size: 11px">Music</span>
+        </div>
+        <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; text-align: center">
+          <div style="font-size: 16px; color: rgba(255,255,255,0.62)">salt on the window, sun in our eyes</div>
+          <div style="font-size: 16px; color: rgba(255,255,255,0.62)">you said the map was only a suggestion</div>
+          <div style="font-size: 16px; color: rgba(255,255,255,0.62)">we left the city before morning</div>
+          <div style="font-size: 16px; color: rgba(255,255,255,0.62)">the radio was playing something old</div>
+          <div style="font-size: 16px; color: rgba(255,255,255,0.62)">We were running out of daylight</div>
+        </div>
+        <div style="position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); height: 32px; padding: 0 14px; border-radius: 16px; background: {{accent}}; color: #0d0f14; font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; box-shadow: 0 6px 16px rgba(0,0,0,0.4)">
+          <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" stroke="#0d0f14" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          Back to now
+        </div>
+      </div>
+      <div style="width: 440px; font-size: 12px; line-height: 1.5; color: #a6a7b0">Scroll over the lyrics to read back. All lines go to one size; "Back to now" returns at once, and it snaps back on its own after 5 seconds.</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">Tray menu · Lyrics submenu</div>
+      <div style="width: 300px; box-sizing: border-box; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: #24262c; box-shadow: 0 16px 40px rgba(0,0,0,0.4); padding: 5px; font-size: 13px; color: #e4e5ea; display: flex; flex-direction: column">
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center">Show / hide lyrics</div>
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center">Mini player</div>
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between">Source <span style="color: #9c9da6">›</span></div>
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; border-radius: 5px; background: {{accentMenu}}; color: #ffffff">Lyrics <span>›</span></div>
+        <div style="height: 1px; margin: 5px 8px; background: rgba(255,255,255,0.10)"></div>
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center">Quit Lyra</div>
+      </div>
+      <div style="width: 300px; margin-left: 140px; margin-top: -78px; box-sizing: border-box; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: #24262c; box-shadow: 0 16px 40px rgba(0,0,0,0.5); padding: 5px; font-size: 13px; color: #e4e5ea; display: flex; flex-direction: column">
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center">Search lyrics…</div>
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center">Load .lrc file…</div>
+        <div style="height: 1px; margin: 5px 8px; background: rgba(255,255,255,0.10)"></div>
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between">Earlier by 0.5 s <span style="color: #9c9da6; font-size: 11px">Ctrl+Shift+,</span></div>
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between">Later by 0.5 s <span style="color: #9c9da6; font-size: 11px">Ctrl+Shift+.</span></div>
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center; color: #9c9da6">Reset timing (now −0.5 s)</div>
+        <div style="height: 1px; margin: 5px 8px; background: rgba(255,255,255,0.10)"></div>
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between">Lines on screen <span style="color: #9c9da6">3 · <b style="color: #ffffff">5</b> · 7 ›</span></div>
+        <div style="height: 26px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between">Lyrics sources <span style="color: #9c9da6">›</span></div>
+        <div style="padding: 4px 10px 6px 22px; font-size: 12px; line-height: 1.7; color: #9c9da6">✓ LRCLIB first, then lyrics.ovh<br>&nbsp;&nbsp;&nbsp;lyrics.ovh first<br>&nbsp;&nbsp;&nbsp;LRCLIB only</div>
+      </div>
+      <div style="width: 440px; font-size: 12px; line-height: 1.5; color: #a6a7b0">Everything that isn't on the card lives here. Source order is a choice of three presets, since a tray menu can't drag to reorder.</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#8AB4FF","options":["#8AB4FF","#F2B05E","#6FD3B8","#FF8F70"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.words = ['We', 'were', 'running', 'out', 'of', 'daylight'];
+    this.state = { sung: 3, playing: true };
+  }
+  componentDidMount() {
+    const reduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) this.setState({ playing: false });
+    this.timer = setInterval(() => {
+      if (!this.state.playing) return;
+      this.setState({ sung: (this.state.sung + 1) % (this.words.length + 2) });
+    }, 520);
+  }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const accent = this.props.accent ?? '#8AB4FF';
+    const sung = this.state.sung;
+    return {
+      accent,
+      accentMenu: accent + '55',
+      words: this.words.map((text, i) => ({
+        text,
+        color: i < sung ? '#ffffff' : 'rgba(255,255,255,0.38)'
+      })),
+      toggleText: this.state.playing ? 'Pause' : 'Play',
+      toggleLabel: this.state.playing ? 'Pause the karaoke demo' : 'Play the karaoke demo',
+      toggle: () => this.setState({ playing: !this.state.playing })
+    };
+  }
+}
+</script>
+</body>
+</html>

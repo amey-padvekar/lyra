@@ -6,12 +6,14 @@
 //! source — so every field must default sensibly when missing: an older
 //! settings file has to keep loading after an upgrade.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
 use crate::cache::AppCache;
+use crate::lyrics::fetcher::ProviderOrder;
 
 const SETTINGS_FILE: &str = "settings.json";
 /// Where window geometry lived before settings existed. Read once to migrate,
@@ -30,6 +32,75 @@ pub struct Settings {
     pub mini_player_window: Option<WindowGeometry>,
     pub hotkeys: HotkeySettings,
     pub media: MediaSettings,
+    pub lyrics: LyricsSettings,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LyricsSettings {
+    /// Per-song timing nudges in ms (positive = lyrics earlier), keyed by
+    /// `playback::offset_key`. A song that was never nudged, or was reset, has
+    /// no entry.
+    pub offsets: BTreeMap<String, i64>,
+    /// Which lyrics providers are asked, in what order.
+    pub provider_order: ProviderOrder,
+    /// Lyric lines on the card: 3, 5 or 7.
+    pub lines_on_screen: LinesOnScreen,
+    /// Word-by-word highlighting: every song, only word-timed lyrics, or off.
+    pub karaoke: KaraokeMode,
+}
+
+/// Which songs get word-by-word highlighting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KaraokeMode {
+    /// Every synced song: real word timings when the lyrics have them,
+    /// estimated ones otherwise.
+    #[default]
+    AllSongs,
+    /// Only lyrics that come with real word timings.
+    WordTimedOnly,
+    /// No word highlighting: the current line is plain white.
+    Off,
+}
+
+impl KaraokeMode {
+    pub const ALL: [KaraokeMode; 3] = [KaraokeMode::AllSongs, KaraokeMode::WordTimedOnly, KaraokeMode::Off];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            KaraokeMode::AllSongs => "On for every song",
+            KaraokeMode::WordTimedOnly => "Only songs with word timings",
+            KaraokeMode::Off => "Off",
+        }
+    }
+}
+
+/// How many lyric lines the card shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinesOnScreen {
+    #[default]
+    Three,
+    Five,
+    Seven,
+}
+
+impl LinesOnScreen {
+    pub const ALL: [LinesOnScreen; 3] = [LinesOnScreen::Three, LinesOnScreen::Five, LinesOnScreen::Seven];
+
+    pub fn count(self) -> i32 {
+        match self {
+            LinesOnScreen::Three => 3,
+            LinesOnScreen::Five => 5,
+            LinesOnScreen::Seven => 7,
+        }
+    }
+
+    /// Lines shown beyond previous and next, on each side.
+    pub fn extra_per_side(self) -> i32 {
+        (self.count() - 3) / 2
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -84,6 +155,9 @@ pub struct HotkeySettings {
     /// volume (MPRIS on Linux).
     pub volume_up: String,
     pub volume_down: String,
+    /// Lyrics timing for the playing song, ±0.5 s per press.
+    pub lyrics_earlier: String,
+    pub lyrics_later: String,
 }
 
 impl Default for HotkeySettings {
@@ -96,8 +170,20 @@ impl Default for HotkeySettings {
             previous: String::new(),
             volume_up: String::new(),
             volume_down: String::new(),
+            lyrics_earlier: String::new(),
+            lyrics_later: String::new(),
         }
     }
+}
+
+/// The platform config directory (created if missing): settings and
+/// user-chosen lyrics live here.
+pub fn config_dir() -> anyhow::Result<PathBuf> {
+    let dirs = directories::ProjectDirs::from("dev", "lyra", "lyra")
+        .context("could not determine a config directory for this platform")?;
+    let dir = dirs.config_dir();
+    std::fs::create_dir_all(dir)?;
+    Ok(dir.to_path_buf())
 }
 
 /// Owns the settings file location. Cheap to construct; every `load`/`update`
@@ -109,10 +195,8 @@ pub struct SettingsStore {
 
 impl SettingsStore {
     pub fn new() -> anyhow::Result<Self> {
-        let dirs = directories::ProjectDirs::from("dev", "lyra", "lyra")
-            .context("could not determine a config directory for this platform")?;
-        let dir = dirs.config_dir();
-        std::fs::create_dir_all(dir)?;
+        let dir = config_dir()?;
+        let dir = dir.as_path();
         let legacy_geometry_path = AppCache::new()
             .ok()
             .map(|cache| cache.path_for(LEGACY_GEOMETRY_KEY));

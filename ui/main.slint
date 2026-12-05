@@ -77,6 +77,46 @@ component ControlButton inherits Rectangle {
     }
 }
 
+// A rounded text button. `primary` fills it with the accent.
+component PillButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    callback clicked();
+
+    height: 36px;
+    width: label.preferred-width + 32px;
+    border-radius: self.height / 2;
+    background: primary
+        ? (touch.has-hover ? Theme.accent.brighter(0.12) : Theme.accent)
+        : (touch.has-hover ? #ffffff24 : #ffffff14);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    animate background {
+        duration: 120ms;
+        easing: ease-out;
+    }
+
+    label := Text {
+        text: root.text;
+        color: primary ? Theme.on-accent : #ffffff;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 // A small button with a stroked glyph: close, collapse/expand.
 component IconButton inherits ControlButton {
     in property <string> glyph;
@@ -173,6 +213,11 @@ component TransportControls inherits HorizontalLayout {
 global LyricStyle {
     out property <length> current-size: 24px;
     out property <int> current-weight: 650;
+    // Karaoke lines are bold: the styled-text overlay has no weight setting
+    // short of markdown bold, and the row under it has to match it exactly.
+    out property <int> karaoke-weight: 700;
+    // Words not sung yet; still clears 4.5:1 on the card.
+    out property <color> unsung: #ffffff70;
     out property <length> previous-size: 15px;
     out property <length> next-size: 16px;
     // Space between neighbouring lines.
@@ -198,6 +243,11 @@ global LyricStyle {
 component LyricRow inherits Text {
     in property <int> role;
     in property <bool> instant;
+    // Karaoke: as current, draw the whole line dimmed and bold, under the
+    // overlay that paints the sung words white.
+    in property <bool> karaoke;
+    // Faded out while the user scrolls back through the song.
+    in property <bool> hidden;
     in property <length> current-y;
     in property <length> previous-y;
     in property <length> next-y;
@@ -206,14 +256,34 @@ component LyricRow inherits Text {
     wrap: word-wrap;
     width: 100%;
     font-size: role == 0 ? LyricStyle.current-size : (role == 3 || role == 4 ? LyricStyle.previous-size : LyricStyle.next-size);
-    font-weight: role == 0 ? LyricStyle.current-weight : 400;
+    font-weight: role == 0 ? (karaoke ? LyricStyle.karaoke-weight : LyricStyle.current-weight) : 400;
     // 62% and 50% white: both still clear 4.5:1 on the card.
-    color: role == 0 ? #ffffff : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
+    // In karaoke the current line is drawn by the overlay instead, sung and
+    // unsung words alike: two text items don't line up exactly in every
+    // script (Devanagari shapes slightly differently in each).
+    color: role == 0 ? (karaoke ? transparent : #ffffff) : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
     y: role == 0 ? current-y : (role == 1 ? next-y : (role == 2 ? next-y + LyricStyle.drift : (role == 3 ? previous-y : previous-y - LyricStyle.drift)));
-    opacity: role == 2 || role == 4 ? 0.0 : 1.0;
+    opacity: hidden || role == 2 || role == 4 ? 0.0 : 1.0;
 
     animate color, font-size, y, opacity {
         duration: instant ? 0ms : 280ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+}
+
+// The extra lines of the 5- and 7-line layouts, beyond previous and next:
+// one line each, smaller and fainter the further out they are.
+component OuterLine inherits Text {
+    in property <bool> shown;
+    in property <color> tint;
+    width: 100%;
+    font-size: 14px;
+    horizontal-alignment: center;
+    overflow: elide;
+    color: tint;
+    opacity: shown ? 1.0 : 0.0;
+    animate opacity, y {
+        duration: 280ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
 }
@@ -303,11 +373,31 @@ export component MainWindow inherits Window {
     in property <bool> line-0-instant;
     in property <bool> line-1-instant;
     in property <bool> line-2-instant;
-    // The settled current and previous lines, for the sizing probes.
+    // The settled current, previous and next lines, for the sizing probes.
     in property <string> current-text;
     in property <string> previous-text;
+    in property <string> next-text;
+    // Lines beyond previous and next on each side: 0, 1 or 2 for the 3-, 5-
+    // and 7-line layouts, with their texts.
+    in property <int> extra-lines;
+    in property <string> previous-2-text;
+    in property <string> previous-3-text;
+    in property <string> next-2-text;
+    in property <string> next-3-text;
+    // The whole song, for scrolling back, and which line is playing (-1 =
+    // none yet).
+    in property <[string]> all-lines;
+    in property <int> current-index: -1;
     // Shown in place of the lyric stack, e.g. for unsynced lyrics.
     in property <string> lyrics-notice;
+    // Offer ways to supply lyrics under the notice.
+    in property <bool> lyrics-actions;
+    // Karaoke: the current line has word timings, and `karaoke-text` holds it
+    // with the sung words white and the rest dimmed.
+    in property <bool> karaoke;
+    in property <styled-text> karaoke-text;
+    // A brief status ("Lyrics 0.5 s earlier") shown in place of the track info.
+    in property <string> status;
     in property <bool> is-playing;
     in property <bool> can-play-pause;
     in property <bool> can-next;
@@ -320,6 +410,8 @@ export component MainWindow inherits Window {
     callback skip-previous();
     callback hide-overlay();
     callback show-mini-player();
+    callback load-lyrics-file();
+    callback search-lyrics();
     /// Where on the track the user clicked, as a 0.0-1.0 fraction. Deliberately
     /// not a position in ms: the track duration lives on the Rust side, and
     /// this way the UI never has to hold a second copy of it.
@@ -328,6 +420,28 @@ export component MainWindow inherits Window {
     // Transport shows on hover, and stays while paused so resuming never
     // means hunting for the controls.
     property <bool> controls-visible: drag-area.has-hover || (!root.is-playing && root.track-title != "");
+    // Scrolling back through the whole song instead of following it.
+    property <bool> browsing;
+    // Height of one line in the scroll-back list.
+    property <length> browse-row: 30px;
+
+    // Back to following the song after this long without scrolling.
+    browse-timer := Timer {
+        interval: 5s;
+        running: false;
+        triggered => {
+            root.stop-browsing();
+        }
+    }
+    // Wrappers, because elements created by `if` can't reach the timer
+    // directly (a Slint code-generation limit).
+    function keep-browsing() {
+        browse-timer.restart();
+    }
+    function stop-browsing() {
+        root.browsing = false;
+        browse-timer.stop();
+    }
 
     // The card is a child of the drag area, not a sibling: a parent TouchArea
     // keeps `has-hover` while the pointer is over its children (the buttons),
@@ -336,6 +450,16 @@ export component MainWindow inherits Window {
     // `mouse-cursor: default` prevents the OS spinning-wait cursor that appears
     // when a window captures events but its cursor style is unspecified.
     drag-area := TouchArea {
+        // Scrolling over the card starts scrolling back through the song;
+        // from then on the list itself takes the scrolling.
+        scroll-event(event) => {
+            if (!root.browsing && root.all-lines.length > 1 && root.lyrics-notice == "") {
+                root.browsing = true;
+                browse-timer.start();
+                return accept;
+            }
+            reject
+        }
         mouse-cursor: default;
         moved => {
             if (drag-area.pressed) {
@@ -377,15 +501,15 @@ export component MainWindow inherits Window {
                         }
                     }
                     Text {
-                        text: track-title;
-                        color: Theme.text-strong;
+                        text: status != "" ? status : track-title;
+                        color: status != "" ? Theme.accent : Theme.text-strong;
                         font-size: 12px;
                         font-weight: 600;
                         vertical-alignment: center;
                         overflow: elide;
                     }
                     Text {
-                        text: track-artist;
+                        text: status != "" ? "for this song" : track-artist;
                         color: Theme.text-muted;
                         font-size: 12px;
                         vertical-alignment: center;
@@ -438,7 +562,7 @@ export component MainWindow inherits Window {
                     current-probe := Text {
                         text: current-text;
                         font-size: LyricStyle.current-size;
-                        font-weight: LyricStyle.current-weight;
+                        font-weight: karaoke ? LyricStyle.karaoke-weight : LyricStyle.current-weight;
                         wrap: word-wrap;
                         width: 100%;
                         y: 0;
@@ -452,46 +576,166 @@ export component MainWindow inherits Window {
                         y: 0;
                         opacity: 0;
                     }
+                    next-probe := Text {
+                        text: next-text;
+                        font-size: LyricStyle.next-size;
+                        wrap: word-wrap;
+                        width: 100%;
+                        y: 0;
+                        opacity: 0;
+                    }
 
                     // The current line sits centred; the others hang off it.
                     property <length> current-y: (self.height - current-probe.height) / 2;
                     property <length> previous-y: current-y - LyricStyle.gap - previous-probe.height;
                     property <length> next-y: current-y + current-probe.height + LyricStyle.gap;
 
-                    if lyrics-notice != "": Text {
+                    if lyrics-notice != "": VerticalLayout {
                         width: 100%;
                         height: 100%;
-                        text: lyrics-notice;
-                        color: Theme.text-muted;
-                        font-size: 13px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
+                        alignment: center;
+                        spacing: 14px;
+                        Text {
+                            text: lyrics-notice;
+                            color: Theme.text-strong;
+                            font-size: 15px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if lyrics-actions: HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+                            PillButton {
+                                text: "Search lyrics";
+                                primary: true;
+                                clicked => {
+                                    root.search-lyrics();
+                                }
+                            }
+                            PillButton {
+                                text: "Load .lrc file";
+                                clicked => {
+                                    root.load-lyrics-file();
+                                }
+                            }
+                        }
                     }
 
-                    LyricRow {
+                    row-0 := LyricRow {
                         text: line-0-text;
                         role: line-0-role;
                         instant: line-0-instant;
+                        karaoke: root.karaoke;
+                        hidden: root.browsing;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
                     }
-                    LyricRow {
+                    row-1 := LyricRow {
                         text: line-1-text;
                         role: line-1-role;
                         instant: line-1-instant;
+                        karaoke: root.karaoke;
+                        hidden: root.browsing;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
                     }
-                    LyricRow {
+                    row-2 := LyricRow {
                         text: line-2-text;
                         role: line-2-role;
                         instant: line-2-instant;
+                        karaoke: root.karaoke;
+                        hidden: root.browsing;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
+                    }
+
+                    // Karaoke: draws the current line in place of its row.
+                    // Takes its position and size from whichever row is
+                    // current, so it rides along while that row is still
+                    // moving up and growing into place.
+                    if karaoke && !browsing: StyledText {
+                        x: 0;
+                        width: parent.width;
+                        y: line-0-role == 0 ? row-0.y : (line-1-role == 0 ? row-1.y : row-2.y);
+                        text: karaoke-text;
+                        default-font-size: line-0-role == 0 ? row-0.font-size : (line-1-role == 0 ? row-1.font-size : row-2.font-size);
+                        // Not `transparent`: Slint skips drawing a text item
+                        // whose own colour is fully transparent, spans and
+                        // all. Every word sets its colour anyway.
+                        default-color: #ffffff01;
+                        horizontal-alignment: center;
+                    }
+
+                    // 5- and 7-line layouts: further lines hang off previous
+                    // and next.
+                    previous-2 := OuterLine {
+                        text: previous-2-text;
+                        shown: extra-lines >= 1 && !browsing;
+                        tint: #ffffff5c;
+                        y: lyrics.previous-y - LyricStyle.gap - self.height;
+                    }
+                    OuterLine {
+                        text: previous-3-text;
+                        shown: extra-lines >= 2 && !browsing;
+                        tint: #ffffff38;
+                        y: previous-2.y - LyricStyle.gap - self.height;
+                    }
+                    next-2 := OuterLine {
+                        text: next-2-text;
+                        shown: extra-lines >= 1 && !browsing;
+                        tint: #ffffff66;
+                        y: lyrics.next-y + next-probe.height + LyricStyle.gap;
+                    }
+                    OuterLine {
+                        text: next-3-text;
+                        shown: extra-lines >= 2 && !browsing;
+                        tint: #ffffff3d;
+                        y: next-2.y + next-2.height + LyricStyle.gap;
+                    }
+
+                    // Scrolling back: the whole song as an even list, the
+                    // playing line picked out, starting centred on it.
+                    if browsing: Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        viewport-width: self.width;
+                        viewport-height: all-lines.length * browse-row;
+                        init => {
+                            if (current-index >= 0) {
+                                self.viewport-y = clamp(self.height / 2 - (current-index + 0.5) * browse-row, min(0px, self.height - self.viewport-height), 0px);
+                            }
+                        }
+                        flicked => {
+                            root.keep-browsing();
+                        }
+
+                        for line[i] in all-lines: Text {
+                            x: 0;
+                            y: i * browse-row;
+                            width: parent.width;
+                            height: browse-row;
+                            text: line;
+                            font-size: 15px;
+                            font-weight: i == current-index ? 650 : 400;
+                            color: i == current-index ? #ffffff : #ffffff9e;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    if browsing: PillButton {
+                        text: "Back to now";
+                        primary: true;
+                        x: (parent.width - self.width) / 2;
+                        y: parent.height - self.height - 6px;
+                        clicked => {
+                            root.stop-browsing();
+                        }
                     }
                 }
 
@@ -580,6 +824,8 @@ export component MiniPlayer inherits Window {
     // "Spotify", "Google Chrome", ... or empty when the platform doesn't say.
     in property <string> source-label;
     in property <string> current-line;
+    // A brief status ("Lyrics 0.5 s earlier") shown in place of the lyric.
+    in property <string> status;
     in property <string> elapsed-label;
     in property <string> total-label;
     in property <float> progress;
@@ -645,8 +891,11 @@ export component MiniPlayer inherits Window {
             }
             root.volume-shown = true;
             // Restart the countdown so steady scrolling keeps the level up.
-            volume-timer.running = false;
-            volume-timer.running = true;
+            if (volume-timer.running) {
+                volume-timer.restart();
+            } else {
+                volume-timer.start();
+            }
             accept
         }
 
@@ -713,8 +962,8 @@ export component MiniPlayer inherits Window {
                     // The lyric is what makes this Lyra's mini-player; it gives
                     // way to the volume level for a moment after a scroll.
                     Text {
-                        text: volume-shown ? "Volume  " + volume-label : (current-line == "" ? "♪" : current-line);
-                        color: volume-shown ? Theme.accent : (current-line == "" ? Theme.text-muted : #ffffff);
+                        text: volume-shown ? "Volume  " + volume-label : status != "" ? status : (current-line == "" ? "♪" : current-line);
+                        color: volume-shown || status != "" ? Theme.accent : (current-line == "" ? Theme.text-muted : #ffffff);
                         font-size: 14px;
                         font-weight: 600;
                         overflow: elide;
@@ -835,6 +1084,292 @@ export component MiniPlayer inherits Window {
                         width: parent.width * progress;
                         height: parent.height;
                         background: Theme.accent;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One search result in the "Find lyrics" window.
+export struct SearchResult {
+    title: string,
+    // "Artist · 4:18 · same length · LRCLIB"
+    meta: string,
+    // 0 = word sync, 1 = synced, 2 = text only.
+    kind: int,
+}
+
+export struct PreviewLine {
+    time: string,
+    text: string,
+}
+
+// Picks lyrics for the playing song from every provider's search results,
+// or from a file. Opened from the tray or the card's lyrics notice.
+export component LyricsSearch inherits Window {
+    preferred-width: 760px;
+    preferred-height: 500px;
+    min-width: 560px;
+    min-height: 380px;
+    title: "Find lyrics";
+    background: #111216;
+    default-font-size: 13px;
+
+    in-out property <string> query;
+    in property <[SearchResult]> results;
+    in property <int> selected: -1;
+    in property <[PreviewLine]> preview;
+    // Under the list: searching, nothing found, or what picking does.
+    in property <string> status;
+    in property <bool> searching;
+
+    callback search(string);
+    callback pick(int);
+    callback use-selected();
+    callback load-file();
+    callback cancel();
+
+    forward-focus: query-input;
+
+    VerticalLayout {
+        // Search row.
+        VerticalLayout {
+            padding: 18px;
+            padding-bottom: 14px;
+            spacing: 12px;
+            Text {
+                text: "Find lyrics for this song";
+                color: #ffffff;
+                font-size: 15px;
+                font-weight: 650;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    height: 40px;
+                    horizontal-stretch: 1;
+                    border-radius: 12px;
+                    background: #ffffff0f;
+                    border-width: 1px;
+                    border-color: query-input.has-focus ? Theme.accent.with-alpha(0.6) : #ffffff1a;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Path {
+                                width: 14px;
+                                height: 14px;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: "M 17.5 17.5 L 21 21 M 11 4.5 A 6.5 6.5 0 1 0 11 17.5 A 6.5 6.5 0 1 0 11 4.5";
+                                stroke: Theme.text-muted;
+                                stroke-width: 2.2px;
+                                stroke-line-cap: round;
+                            }
+                        }
+                        query-input := TextInput {
+                            text <=> root.query;
+                            color: #ffffff;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                            single-line: true;
+                            accessible-label: "Search lyrics";
+                            accepted => {
+                                root.search(root.query);
+                            }
+                        }
+                    }
+                }
+                PillButton {
+                    height: 40px;
+                    text: root.searching ? "Searching…" : "Search";
+                    primary: true;
+                    clicked => {
+                        root.search(root.query);
+                    }
+                }
+                PillButton {
+                    height: 40px;
+                    text: "Load .lrc file…";
+                    clicked => {
+                        root.load-file();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #ffffff0f;
+        }
+
+        // Results and preview.
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            Flickable {
+                width: 400px;
+                viewport-height: root.results.length * 66px + 12px;
+                for result[i] in root.results: Rectangle {
+                    x: 8px;
+                    y: 6px + i * 66px;
+                    width: parent.width - 16px;
+                    height: 62px;
+                    border-radius: 12px;
+                    background: i == root.selected ? #ffffff12 : (row-touch.has-hover ? #ffffff0a : transparent);
+                    accessible-role: button;
+                    accessible-label: result.title + ", " + result.meta;
+                    accessible-action-default => {
+                        root.pick(i);
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 16px;
+                                height: 16px;
+                                border-radius: 8px;
+                                border-width: 2px;
+                                border-color: i == root.selected ? Theme.accent : #ffffff40;
+                                Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: i == root.selected ? Theme.accent : transparent;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: result.title;
+                                color: #ffffff;
+                                font-size: 13px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: result.meta;
+                                color: Theme.text-muted;
+                                font-size: 11px;
+                                overflow: elide;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 20px;
+                                width: badge.preferred-width + 16px;
+                                border-radius: 10px;
+                                background: result.kind == 0 ? Theme.accent.with-alpha(0.2) : (result.kind == 1 ? #ffffff1a : #ffffff0d);
+                                badge := Text {
+                                    text: result.kind == 0 ? "WORD SYNC" : (result.kind == 1 ? "SYNCED" : "TEXT ONLY");
+                                    color: result.kind == 0 ? Theme.accent : (result.kind == 1 ? Theme.text-strong : Theme.text-muted);
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    row-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.pick(i);
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 1px;
+                background: #ffffff0f;
+            }
+
+            VerticalLayout {
+                padding: 16px;
+                padding-left: 20px;
+                spacing: 10px;
+                horizontal-stretch: 1;
+                Text {
+                    text: "PREVIEW";
+                    color: Theme.text-muted;
+                    font-size: 11px;
+                    font-weight: 600;
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    viewport-height: root.preview.length * 26px;
+                    for line[i] in root.preview: HorizontalLayout {
+                        y: i * 26px;
+                        width: parent.width;
+                        height: 26px;
+                        spacing: line.time == "" ? 0px : 12px;
+                        Text {
+                            // No time column for text-only lyrics.
+                            width: line.time == "" ? 0px : 40px;
+                            text: line.time;
+                            color: #6f7079;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: line.text;
+                            color: Theme.text-strong;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #ffffff0f;
+        }
+
+        HorizontalLayout {
+            padding: 14px;
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 12px;
+            Text {
+                text: root.status;
+                color: Theme.text-muted;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            PillButton {
+                height: 40px;
+                text: "Cancel";
+                clicked => {
+                    root.cancel();
+                }
+            }
+            PillButton {
+                height: 40px;
+                text: "Use these lyrics";
+                primary: true;
+                opacity: root.selected >= 0 ? 1.0 : 0.4;
+                clicked => {
+                    if (root.selected >= 0) {
+                        root.use-selected();
                     }
                 }
             }

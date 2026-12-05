@@ -7,11 +7,25 @@
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
+use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::MediaSource;
+use crate::playback::{OFFSET_STEP_MS, OffsetChange};
+use crate::settings::{KaraokeMode, LinesOnScreen};
 
 const SHOW_HIDE_ID: &str = "lyra.show-hide";
 const MINI_PLAYER_ID: &str = "lyra.mini-player";
 const STARTUP_ID: &str = "lyra.startup";
+const LYRICS_LOAD_ID: &str = "lyra.lyrics-load";
+const LYRICS_SEARCH_ID: &str = "lyra.lyrics-search";
+/// Followed by the mode's index in `KaraokeMode::ALL`.
+const KARAOKE_PREFIX: &str = "lyra.karaoke:";
+const LYRICS_EARLIER_ID: &str = "lyra.lyrics-earlier";
+const LYRICS_LATER_ID: &str = "lyra.lyrics-later";
+const LYRICS_RESET_ID: &str = "lyra.lyrics-reset";
+/// Followed by the choice's index in `LinesOnScreen::ALL`.
+const LINES_PREFIX: &str = "lyra.lines:";
+/// Followed by the order's index in `ProviderOrder::ALL`.
+const LYRICS_ORDER_PREFIX: &str = "lyra.lyrics-order:";
 const QUIT_ID: &str = "lyra.quit";
 const SOURCE_AUTO_ID: &str = "lyra.source-auto";
 /// Followed by the source's id. A prefix rather than a lookup table, so a
@@ -25,6 +39,12 @@ pub enum TrayCommand {
     ToggleMiniPlayer,
     /// Only offered where `Tray::new` got a startup state (Windows).
     ToggleRunOnStartup,
+    LyricsTiming(OffsetChange),
+    LyricsOrder(ProviderOrder),
+    LinesOnScreen(LinesOnScreen),
+    LoadLyricsFile,
+    SearchLyrics,
+    Karaoke(KaraokeMode),
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -35,6 +55,14 @@ pub struct Tray {
     /// has to outlive the event loop even though nothing reads it again.
     _icon: TrayIcon,
     sources_menu: Submenu,
+    /// "Reset timing", which also shows the playing song's current offset.
+    lyrics_reset: MenuItem,
+    /// One check item per `ProviderOrder::ALL` entry, in that order.
+    order_items: Vec<CheckMenuItem>,
+    /// One check item per `LinesOnScreen::ALL` entry.
+    lines_items: Vec<CheckMenuItem>,
+    /// One check item per `KaraokeMode::ALL` entry.
+    karaoke_items: Vec<CheckMenuItem>,
     /// "Run on startup", present only where the platform supports it.
     startup_item: Option<CheckMenuItem>,
 }
@@ -46,17 +74,70 @@ impl Tray {
     ///
     /// `run_on_startup` is the current state of the "Run on startup" check, or
     /// `None` to leave the item out (platforms without it).
-    pub fn new(run_on_startup: Option<bool>) -> anyhow::Result<Self> {
+    pub fn new(
+        run_on_startup: Option<bool>,
+        order: ProviderOrder,
+        lines: LinesOnScreen,
+        karaoke: KaraokeMode,
+    ) -> anyhow::Result<Self> {
         // Disabled until a platform reports more than nothing to choose from.
         let sources_menu = Submenu::new("Source", false);
         let startup_item = run_on_startup
             .map(|checked| CheckMenuItem::with_id(STARTUP_ID, "Run on startup", true, checked, None));
+
+        let step = format_step();
+        let lyrics_reset = MenuItem::with_id(LYRICS_RESET_ID, reset_label(0), false, None);
+        let order_items: Vec<CheckMenuItem> = ProviderOrder::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, o)| {
+                CheckMenuItem::with_id(format!("{LYRICS_ORDER_PREFIX}{i}"), o.label(), true, *o == order, None)
+            })
+            .collect();
+        let order_menu = Submenu::new("Lyrics sources", true);
+        for item in &order_items {
+            order_menu.append(item)?;
+        }
+        let lines_items: Vec<CheckMenuItem> = LinesOnScreen::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                CheckMenuItem::with_id(format!("{LINES_PREFIX}{i}"), format!("{} lines", l.count()), true, *l == lines, None)
+            })
+            .collect();
+        let lines_menu = Submenu::new("Lines on screen", true);
+        for item in &lines_items {
+            lines_menu.append(item)?;
+        }
+        let karaoke_items: Vec<CheckMenuItem> = KaraokeMode::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, m)| CheckMenuItem::with_id(format!("{KARAOKE_PREFIX}{i}"), m.label(), true, *m == karaoke, None))
+            .collect();
+        let karaoke_menu = Submenu::new("Karaoke", true);
+        for item in &karaoke_items {
+            karaoke_menu.append(item)?;
+        }
+        let lyrics_menu = Submenu::new("Lyrics", true);
+        lyrics_menu.append_items(&[
+            &MenuItem::with_id(LYRICS_SEARCH_ID, "Search lyrics…", true, None),
+            &MenuItem::with_id(LYRICS_LOAD_ID, "Load .lrc file…", true, None),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id(LYRICS_EARLIER_ID, format!("Earlier by {step} s"), true, None),
+            &MenuItem::with_id(LYRICS_LATER_ID, format!("Later by {step} s"), true, None),
+            &lyrics_reset,
+            &PredefinedMenuItem::separator(),
+            &karaoke_menu,
+            &lines_menu,
+            &order_menu,
+        ])?;
 
         let menu = Menu::new();
         menu.append_items(&[
             &MenuItem::with_id(SHOW_HIDE_ID, "Show / hide lyrics", true, None),
             &MenuItem::with_id(MINI_PLAYER_ID, "Mini player", true, None),
             &sources_menu,
+            &lyrics_menu,
             &PredefinedMenuItem::separator(),
         ])?;
         if let Some(item) = &startup_item {
@@ -73,8 +154,40 @@ impl Tray {
         Ok(Self {
             _icon: icon,
             sources_menu,
+            lyrics_reset,
+            order_items,
+            lines_items,
+            karaoke_items,
             startup_item,
         })
+    }
+
+    /// Moves the check mark in "Karaoke" to `mode`.
+    pub fn set_karaoke(&self, mode: KaraokeMode) {
+        for (item, m) in self.karaoke_items.iter().zip(KaraokeMode::ALL) {
+            item.set_checked(m == mode);
+        }
+    }
+
+    /// Moves the check mark in "Lines on screen" to `lines`.
+    pub fn set_lines_on_screen(&self, lines: LinesOnScreen) {
+        for (item, l) in self.lines_items.iter().zip(LinesOnScreen::ALL) {
+            item.set_checked(l == lines);
+        }
+    }
+
+    /// Moves the check mark in "Lyrics sources" to `order`.
+    pub fn set_provider_order(&self, order: ProviderOrder) {
+        for (item, o) in self.order_items.iter().zip(ProviderOrder::ALL) {
+            item.set_checked(o == order);
+        }
+    }
+
+    /// Shows the playing song's timing offset on "Reset timing", greyed out
+    /// when there is nothing to reset.
+    pub fn set_lyrics_offset(&self, offset_ms: i64) {
+        self.lyrics_reset.set_text(reset_label(offset_ms));
+        self.lyrics_reset.set_enabled(offset_ms != 0);
     }
 
     /// Updates the "Run on startup" check after a toggle.
@@ -148,10 +261,43 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         SHOW_HIDE_ID => Some(TrayCommand::ToggleVisibility),
         MINI_PLAYER_ID => Some(TrayCommand::ToggleMiniPlayer),
         STARTUP_ID => Some(TrayCommand::ToggleRunOnStartup),
+        LYRICS_LOAD_ID => Some(TrayCommand::LoadLyricsFile),
+        LYRICS_SEARCH_ID => Some(TrayCommand::SearchLyrics),
+        LYRICS_EARLIER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Earlier)),
+        LYRICS_LATER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Later)),
+        LYRICS_RESET_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Reset)),
         SOURCE_AUTO_ID => Some(TrayCommand::SelectSource(None)),
-        _ => id
-            .strip_prefix(SOURCE_PREFIX)
-            .map(|source| TrayCommand::SelectSource(Some(source.to_string()))),
+        _ => {
+            if let Some(index) = id.strip_prefix(KARAOKE_PREFIX) {
+                let mode = index.parse::<usize>().ok().and_then(|i| KaraokeMode::ALL.get(i));
+                return mode.map(|m| TrayCommand::Karaoke(*m));
+            }
+            if let Some(index) = id.strip_prefix(LINES_PREFIX) {
+                let lines = index.parse::<usize>().ok().and_then(|i| LinesOnScreen::ALL.get(i));
+                return lines.map(|l| TrayCommand::LinesOnScreen(*l));
+            }
+            if let Some(index) = id.strip_prefix(LYRICS_ORDER_PREFIX) {
+                let order = index.parse::<usize>().ok().and_then(|i| ProviderOrder::ALL.get(i));
+                return order.map(|o| TrayCommand::LyricsOrder(*o));
+            }
+            id.strip_prefix(SOURCE_PREFIX)
+                .map(|source| TrayCommand::SelectSource(Some(source.to_string())))
+        }
+    }
+}
+
+fn format_step() -> String {
+    format!("{:.1}", OFFSET_STEP_MS as f64 / 1_000.0)
+}
+
+/// "Reset timing", plus the current offset when there is one:
+/// "Reset timing (now 0.5 s earlier)".
+fn reset_label(offset_ms: i64) -> String {
+    let seconds = format!("{:.1}", offset_ms.abs() as f64 / 1_000.0);
+    match offset_ms.signum() {
+        1 => format!("Reset timing (now {seconds} s earlier)"),
+        -1 => format!("Reset timing (now {seconds} s later)"),
+        _ => "Reset timing".to_string(),
     }
 }
 
@@ -188,6 +334,21 @@ mod tests {
         assert_eq!(command_for(SHOW_HIDE_ID), Some(TrayCommand::ToggleVisibility));
         assert_eq!(command_for(MINI_PLAYER_ID), Some(TrayCommand::ToggleMiniPlayer));
         assert_eq!(command_for(STARTUP_ID), Some(TrayCommand::ToggleRunOnStartup));
+        assert_eq!(command_for("lyra.karaoke:2"), Some(TrayCommand::Karaoke(KaraokeMode::Off)));
+        assert_eq!(
+            command_for(LYRICS_RESET_ID),
+            Some(TrayCommand::LyricsTiming(OffsetChange::Reset))
+        );
+        assert_eq!(reset_label(-1_500), "Reset timing (now 1.5 s later)");
+        assert_eq!(
+            command_for("lyra.lyrics-order:2"),
+            Some(TrayCommand::LyricsOrder(ProviderOrder::LrclibOnly))
+        );
+        assert_eq!(command_for("lyra.lyrics-order:9"), None);
+        assert_eq!(
+            command_for("lyra.lines:1"),
+            Some(TrayCommand::LinesOnScreen(LinesOnScreen::Five))
+        );
         assert_eq!(command_for(SOURCE_AUTO_ID), Some(TrayCommand::SelectSource(None)));
         assert_eq!(
             command_for("lyra.source:Spotify.exe"),

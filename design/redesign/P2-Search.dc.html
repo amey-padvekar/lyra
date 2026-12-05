@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phase 2 lyrics search window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+button{font:inherit;border:0;padding:0;cursor:pointer;background:transparent;display:flex;align-items:center;flex-shrink:0;color:inherit;text-align:left}
+.row{transition:background-color .15s ease}
+.row:hover{background:rgba(255,255,255,0.05)}
+</style>
+</helmet>
+<div style="width: 1440px; height: 640px; box-sizing: border-box; padding: 40px; background: #2b2d33; font-family: Inter, system-ui, sans-serif; display: flex; gap: 40px; align-items: flex-start">
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 12px; font-weight: 600; color: #c9ccd3; letter-spacing: 0.04em; text-transform: uppercase">Search lyrics · pick a result (click the rows)</div>
+    <div style="width: 820px; height: 520px; box-sizing: border-box; border-radius: 20px; border: 1px solid rgba(255,255,255,0.10); background: rgba(17,18,22,0.98); box-shadow: 0 24px 60px rgba(0,0,0,0.45); display: flex; flex-direction: column; overflow: hidden; color: #dcdde2">
+
+      <div style="padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid rgba(255,255,255,0.06)">
+        <div style="display: flex; align-items: center; justify-content: space-between">
+          <div style="font-size: 15px; font-weight: 650; color: #ffffff">Find lyrics for this song</div>
+          <button aria-label="Close" style="width: 32px; height: 32px; border-radius: 16px; justify-content: center; background: rgba(255,255,255,0.06)"><svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="#dcdde2" stroke-width="2.4" stroke-linecap="round"></path></svg></button>
+        </div>
+        <div style="display: flex; gap: 8px">
+          <div style="flex-grow: 1; height: 40px; border-radius: 12px; background: rgba(255,255,255,0.06); border: 1px solid {{accentBorder}}; display: flex; align-items: center; gap: 10px; padding: 0 12px; font-size: 14px">
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="#9c9da6" stroke-width="2.2" fill="none"></circle><path d="M16 16l4 4" stroke="#9c9da6" stroke-width="2.2" stroke-linecap="round"></path></svg>
+            <span style="color: #ffffff">Paper Lanterns</span><span style="color: #9c9da6">Another Artist</span>
+          </div>
+          <button style="height: 40px; padding: 0 16px; border-radius: 12px; background: rgba(255,255,255,0.08); font-size: 13px; font-weight: 600; color: #ffffff">Load .lrc file…</button>
+        </div>
+      </div>
+
+      <div style="flex-grow: 1; display: flex; min-height: 0">
+        <div style="width: 430px; flex-shrink: 0; border-right: 1px solid rgba(255,255,255,0.06); overflow: hidden; padding: 6px 8px">
+          <sc-for list="{{ results }}" as="r" hint-placeholder-count="4">
+            <button class="row" onClick="{{ r.pick }}" aria-pressed="{{ r.pressed }}" style="width: 100%; box-sizing: border-box; min-height: 64px; padding: 10px 12px; border-radius: 12px; background: {{ r.bg }}; display: flex; align-items: center; gap: 12px">
+              <div style="width: 16px; height: 16px; border-radius: 8px; border: 2px solid {{ r.ring }}; box-sizing: border-box; display: flex; align-items: center; justify-content: center"><div style="width: 6px; height: 6px; border-radius: 3px; background: {{ r.dot }}"></div></div>
+              <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+                <div style="font-size: 13px; font-weight: 600; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.title }}</div>
+                <div style="font-size: 11px; color: #9c9da6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.meta }}</div>
+              </div>
+              <div style="height: 20px; padding: 0 8px; border-radius: 10px; font-size: 10px; font-weight: 700; letter-spacing: 0.03em; display: flex; align-items: center; background: {{ r.badgeBg }}; color: {{ r.badgeFg }}">{{ r.badge }}</div>
+            </button>
+          </sc-for>
+        </div>
+
+        <div style="flex-grow: 1; min-width: 0; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px">
+          <div style="font-size: 11px; font-weight: 600; color: #9c9da6; letter-spacing: 0.04em; text-transform: uppercase">Preview</div>
+          <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.4; color: #c9ccd3; overflow: hidden">
+            <sc-for list="{{ preview }}" as="line" hint-placeholder-count="6">
+              <div style="display: flex; gap: 12px"><span style="width: 38px; flex-shrink: 0; color: #6f7079; font-variant-numeric: tabular-nums">{{ line.t }}</span><span>{{ line.text }}</span></div>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+
+      <div style="padding: 14px 20px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; align-items: center; gap: 12px">
+        <div style="flex-grow: 1; font-size: 12px; color: #9c9da6">{{ footnote }}</div>
+        <button style="height: 40px; padding: 0 18px; border-radius: 20px; background: rgba(255,255,255,0.08); font-size: 13px; font-weight: 600; color: #ffffff">Cancel</button>
+        <button style="height: 40px; padding: 0 18px; border-radius: 20px; background: {{accent}}; font-size: 13px; font-weight: 600; color: #0d0f14">Use these lyrics</button>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 16px; width: 460px; padding-top: 28px; font-size: 13px; line-height: 1.55; color: #c9ccd3">
+    <div style="font-size: 15px; font-weight: 650; color: #ffffff">How it works</div>
+    <div>Opens from <b style="color: #ffffff">Search lyrics</b> on the empty card, or from the tray. The box starts filled with the playing song, and you can edit it.</div>
+    <div>Results come from every source at once. <b style="color: #ffffff">Synced</b> results are listed first; <b style="color: #ffffff">Word sync</b> marks the ones that can do karaoke; the length shows how closely each matches the song playing.</div>
+    <div>The choice is saved for this song, so Lyra uses it next time instead of searching again. A loaded <b style="color: #ffffff">.lrc</b> file is saved the same way.</div>
+    <div style="color: #9c9da6">A separate window rather than part of the card, so the overlay stays a lyrics display. It closes after "Use these lyrics".</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#8AB4FF","options":["#8AB4FF","#F2B05E","#6FD3B8","#FF8F70"]},"$preview":{"width":1440,"height":640}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { picked: 0 };
+    this.results = [
+      { title: 'Paper Lanterns', meta: 'Another Artist · 4:18 · same length · LRCLIB', kind: 'word',
+        preview: [['0:12', 'we lit them one by one'], ['0:17', "and let the river carry what we couldn't say out loud"], ['0:24', 'downstream, past the bridge'], ['0:29', 'where the water turns to glass'], ['0:35', 'and nobody was watching'], ['0:41', 'so we watched them go']] },
+      { title: 'Paper Lanterns', meta: 'Another Artist · 4:17 · 1 s off · LRCLIB', kind: 'synced',
+        preview: [['0:11', 'we lit them one by one'], ['0:16', "and let the river carry what we couldn't say out loud"], ['0:23', 'downstream, past the bridge'], ['0:28', 'where the water turns to glass'], ['0:34', 'and nobody was watching'], ['0:40', 'so we watched them go']] },
+      { title: 'Paper Lanterns (Live)', meta: 'Another Artist · 5:02 · 44 s longer · LRCLIB', kind: 'synced',
+        preview: [['0:31', 'we lit them one by one'], ['0:37', "and let the river carry what we couldn't say out loud"], ['0:45', 'downstream, past the bridge'], ['0:50', 'where the water turns to glass'], ['0:57', 'and nobody was watching'], ['1:03', 'so we watched them go']] },
+      { title: 'Paper Lanterns', meta: 'Another Artist · lyrics.ovh', kind: 'plain',
+        preview: [['', 'we lit them one by one'], ['', "and let the river carry what we couldn't say out loud"], ['', 'downstream, past the bridge'], ['', 'where the water turns to glass'], ['', 'and nobody was watching'], ['', 'so we watched them go']] }
+    ];
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#8AB4FF';
+    const picked = this.state.picked;
+    const badge = {
+      word: { text: 'WORD SYNC', bg: accent + '33', fg: accent },
+      synced: { text: 'SYNCED', bg: 'rgba(255,255,255,0.10)', fg: '#dcdde2' },
+      plain: { text: 'TEXT ONLY', bg: 'rgba(255,255,255,0.05)', fg: '#9c9da6' }
+    };
+    const chosen = this.results[picked];
+    return {
+      accent,
+      accentBorder: accent + '66',
+      results: this.results.map((r, i) => ({
+        title: r.title,
+        meta: r.meta,
+        badge: badge[r.kind].text,
+        badgeBg: badge[r.kind].bg,
+        badgeFg: badge[r.kind].fg,
+        bg: i === picked ? 'rgba(255,255,255,0.07)' : 'transparent',
+        ring: i === picked ? accent : 'rgba(255,255,255,0.25)',
+        dot: i === picked ? accent : 'transparent',
+        pressed: i === picked ? 'true' : 'false',
+        pick: () => this.setState({ picked: i })
+      })),
+      preview: chosen.preview.map(([t, text]) => ({ t, text })),
+      footnote: chosen.kind === 'plain'
+        ? 'Text only: Lyra will show the unsynced-lyrics notice for this one.'
+        : chosen.kind === 'word' ? 'Word timings included: karaoke highlighting will work.' : 'Line timings only: lines sync, words don’t.'
+    };
+  }
+}
+</script>
+</body>
+</html>

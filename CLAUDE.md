@@ -102,7 +102,12 @@ overlay seek / transport callbacks ▶ ┘     │
   Slint property layout, including the three-row lyric rotation: previous /
   current / next, each row keeping its text while its role changes),
   `screen.rs` (keep-on-screen, macOS window config), `mini.rs` (the
-  mini-player, also rendered from `PlaybackState`, with its own saved geometry).
+  mini-player, also rendered from `PlaybackState`, with its own saved geometry),
+  `search.rs` (the "Find lyrics" window; searches run on a thread and come back
+  over a channel drained by its own timer). Karaoke is a `StyledText` overlay
+  on the current row: keep its `default-color` non-transparent, or Slint draws
+  nothing. Elements created by `if` can't call a `Timer`'s functions (a Slint
+  code-generation bug), so wrap those calls in functions on the component.
   UI is `ui/main.slint`, compiled by `build.rs`.
 - **`src/media/`** — `MediaReader` trait (`poll`, `execute(MediaCommand)`, plus
   default-implemented `sources` / `set_preferred_source` for multi-session
@@ -115,10 +120,17 @@ overlay seek / transport callbacks ▶ ┘     │
   the current session. Volume commands only work where the platform supports
   them: MPRIS yes, GSMTC no, macOS only for Music, Spotify and TV (through
   AppleScript's `sound volume`; `media-control` has no volume).
-- **`src/lyrics/`** — `fetcher.rs` (LRCLIB get → LRCLIB search → lyrics.ovh),
-  hand-rolled `parser.rs` (LRC), `cache.rs` (versioned JSON entries keyed by an
-  FNV-1a hash — **never** `DefaultHasher`, which isn't stable across Rust
-  releases; bump `SCHEMA_VERSION` when the entry format changes).
+- **`src/lyrics/`** — `fetcher.rs` (`LyricsProvider` trait: LRCLIB, lyrics.ovh,
+  in the order `settings.lyrics.provider_order` picks; `search_all` feeds the
+  "Find lyrics" window), hand-rolled `parser.rs` (LRC, including enhanced-LRC
+  word tags into `LyricLine.words`), `user.rs` (lyrics the user loaded or
+  picked, in the config dir's `user-lyrics/`; they beat the cache and the
+  providers), `cache.rs` (versioned JSON entries keyed by an FNV-1a hash —
+  **never** `DefaultHasher`, which isn't stable across Rust releases; bump
+  `SCHEMA_VERSION` when the entry format changes).
+- Per-song timing offsets live in `settings.lyrics.offsets`, keyed by
+  `playback::offset_key` (case-folded artist and title); `SyncEngine` adds
+  the offset to the interpolated position.
 - **`src/settings.rs`** — `SettingsStore`: JSON in the platform config dir,
   atomic write. Every field must `#[serde(default)]` so old files keep loading.
   Holds overlay and mini-player geometry, the preferred media source, and the

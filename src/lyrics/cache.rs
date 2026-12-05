@@ -8,7 +8,9 @@ use crate::lyrics::LyricLine;
 /// Bump when the on-disk entry format changes. Entries carrying any other
 /// version are treated as misses (and overwritten on the next fetch), so an
 /// upgrade never tries to deserialize a shape it no longer understands.
-const SCHEMA_VERSION: u32 = 1;
+/// v2: lines may carry word timings, and v1 entries could hold enhanced-LRC
+/// word tags inside a line's text.
+const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 struct Entry {
@@ -78,17 +80,17 @@ fn key(title: &str, artist: &str, duration_ms: u64) -> String {
     format!("lyrics-v{SCHEMA_VERSION}-{:016x}.json", hash.0)
 }
 
-struct Fnv1a(u64);
+pub(crate) struct Fnv1a(pub(crate) u64);
 
 impl Fnv1a {
     const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
     const PRIME: u64 = 0x0000_0100_0000_01b3;
 
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(Self::OFFSET_BASIS)
     }
 
-    fn write(&mut self, bytes: &[u8]) {
+    pub(crate) fn write(&mut self, bytes: &[u8]) {
         for &byte in bytes {
             self.0 ^= u64::from(byte);
             self.0 = self.0.wrapping_mul(Self::PRIME);
@@ -126,13 +128,13 @@ mod tests {
         // SCHEMA_VERSION deliberately instead of letting it drift.
         assert_eq!(key("Song", "Artist", 180_000), key("Song", "Artist", 180_000));
         assert_ne!(key("ab", "c", 1), key("a", "bc", 1));
-        assert!(key("Song", "Artist", 180_000).starts_with("lyrics-v1-"));
+        assert!(key("Song", "Artist", 180_000).starts_with("lyrics-v2-"));
     }
 
     #[test]
     fn round_trips() {
         let cache = temp_cache("roundtrip");
-        let lines = vec![LyricLine { time_ms: 1_000, text: "hello".into() }];
+        let lines = vec![LyricLine::new(1_000, "hello".into())];
         cache.set("Song", "Artist", 180_000, &lines).unwrap();
         assert_eq!(cache.get("Song", "Artist", 180_000), Some(lines));
         assert_eq!(cache.get("Song", "Other", 180_000), None);

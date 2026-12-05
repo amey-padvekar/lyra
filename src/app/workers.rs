@@ -8,7 +8,8 @@ use std::time::Duration;
 use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
 use crate::lyrics::cache::LyricsCache;
-use crate::lyrics::fetcher::LyricsFetcher;
+use crate::lyrics::fetcher::{LyricsFetcher, ProviderOrder};
+use crate::lyrics::user::UserLyrics;
 use crate::media::{MediaCommand, MediaReader, MediaSource, PlatformReader};
 use crate::playback::TrackId;
 
@@ -118,13 +119,23 @@ fn handle_request(reader: &mut PlatformReader, request: MediaRequest) {
     }
 }
 
+/// Sent from the UI thread to the lyrics thread.
+#[derive(Clone, Debug)]
+pub struct LyricsRequest {
+    pub track: TrackId,
+    pub order: ProviderOrder,
+    /// Skip the disk cache, e.g. after the provider order changed: a cached
+    /// answer would come from the old order.
+    pub refresh: bool,
+}
+
 /// Serves lyrics requests from the disk cache, falling back to the network.
 ///
 /// Fetches block on network I/O, so they run on their own thread — a Slint
 /// `Timer` callback runs on the UI thread, and blocking it for an HTTP
 /// round-trip would freeze the card on every track change.
 pub fn spawn_lyrics(
-    req_rx: Receiver<TrackId>,
+    req_rx: Receiver<LyricsRequest>,
     res_tx: Sender<(TrackId, Vec<LyricLine>)>,
 ) {
     thread::spawn(move || {
@@ -136,24 +147,33 @@ pub fn spawn_lyrics(
             }
         };
 
-        for (title, artist, duration_ms) in req_rx {
-            let lines = load_lyrics(&cache, &title, &artist, duration_ms);
-            if res_tx.send(((title, artist, duration_ms), lines)).is_err() {
+        let user = UserLyrics::new()
+            .inspect_err(|e| crate::log!("could not open user lyrics, skipping them: {e}"))
+            .ok();
+        for request in req_rx {
+            let lines = load_lyrics(&cache, user.as_ref(), &request);
+            if res_tx.send((request.track, lines)).is_err() {
                 break;
             }
         }
     });
 }
 
-fn load_lyrics(cache: &LyricsCache, title: &str, artist: &str, duration_ms: u64) -> Vec<LyricLine> {
-    if let Some(lines) = cache.get(title, artist, duration_ms)
+fn load_lyrics(cache: &LyricsCache, user: Option<&UserLyrics>, request: &LyricsRequest) -> Vec<LyricLine> {
+    let (title, artist, duration_ms) = (&request.track.0, &request.track.1, request.track.2);
+    if let Some(lines) = user.and_then(|user| user.get(title, artist)) {
+        crate::log!("lyrics: using your lyrics for {title} - {artist}: {} lines", lines.len());
+        return lines;
+    }
+    if !request.refresh
+        && let Some(lines) = cache.get(title, artist, duration_ms)
         && !lines.is_empty()
     {
         crate::log!("lyrics: cache hit for {title} - {artist}: {} lines", lines.len());
         return lines;
     }
 
-    match LyricsFetcher::fetch(title, artist, duration_ms) {
+    match LyricsFetcher::fetch(title, artist, duration_ms, request.order) {
         Ok(lines) => {
             crate::log!(
                 "lyrics: fetched {title} - {artist} ({duration_ms}ms): {} lines",

@@ -2,7 +2,7 @@
 // Run with: cargo run --example lrclib_probe
 // Fetches a few well-known tracks from LRCLIB and prints how many lines came back.
 
-use lyra::lyrics::fetcher::LyricsFetcher;
+use lyra::lyrics::fetcher::{LyricsFetcher, ProviderOrder};
 
 fn main() {
     let candidates = [
@@ -15,7 +15,7 @@ fn main() {
     ];
 
     for (title, artist, duration_ms) in candidates {
-        match LyricsFetcher::fetch(title, artist, duration_ms) {
+        match LyricsFetcher::fetch(title, artist, duration_ms, ProviderOrder::default()) {
             Ok(lines) => println!(
                 "{title} - {artist}: {} lines (first: {:?})",
                 lines.len(),

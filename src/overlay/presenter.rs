@@ -5,6 +5,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use slint::{ModelRc, SharedString, VecModel};
+
 use super::MainWindow;
 use crate::playback::PlaybackState;
 
@@ -26,6 +28,10 @@ const LYRIC_ENTER_DELAY_MS: u64 = 32;
 
 pub struct OverlayPresenter {
     weak: slint::Weak<MainWindow>,
+    /// The lyrics notice on screen, if any.
+    notice: &'static str,
+    /// Whether the scroll-back list holds the song (not while a notice shows).
+    shown_listable: bool,
     /// What the card currently shows; starts equal to the Slint defaults so
     /// only real changes get written.
     shown: PlaybackState,
@@ -48,6 +54,8 @@ impl OverlayPresenter {
     pub fn new(weak: slint::Weak<MainWindow>) -> Self {
         Self {
             weak,
+            notice: "",
+            shown_listable: true,
             shown: PlaybackState::default(),
             last_line: None,
             last_next_line: None,
@@ -56,6 +64,13 @@ impl OverlayPresenter {
             current_slot: 1,
             generation: Rc::new(Cell::new(0)),
             next_in_place: Rc::new(Cell::new(true)),
+        }
+    }
+
+    /// Lines beyond previous and next on each side: 0, 1 or 2.
+    pub fn set_extra_lines(&self, extra: i32) {
+        if let Some(ui) = self.weak.upgrade() {
+            ui.set_extra_lines(extra);
         }
     }
 
@@ -73,13 +88,74 @@ impl OverlayPresenter {
         if self.shown.source != state.source {
             ui.set_source_label(state.source.as_deref().unwrap_or_default().into());
         }
+        if self.shown.notice != state.notice {
+            ui.set_status(state.notice.as_str().into());
+        }
         ui.set_is_playing(state.is_playing);
         ui.set_can_play_pause(state.can_play_pause);
         ui.set_can_next(state.can_next);
         ui.set_can_previous(state.can_previous);
         ui.set_can_seek(state.can_seek);
 
+        let notice = if state.lyrics_missing {
+            "No lyrics found for this song"
+        } else if is_unsynced(&state.line) {
+            "Only unsynced lyrics found for this song"
+        } else {
+            ""
+        };
+        if notice != self.notice {
+            ui.set_lyrics_notice(notice.into());
+            ui.set_lyrics_actions(!notice.is_empty());
+            self.notice = notice;
+        }
+
         self.render_lyrics(&ui, &state.previous_line, &state.line, &state.next_line);
+
+        // Unsynced lyrics are one line of the whole song: nothing to list.
+        let listable = notice.is_empty();
+        if self.shown.lyrics_generation != state.lyrics_generation || self.shown_listable != listable {
+            let lines: Vec<SharedString> = if listable {
+                state.all_lines.iter().map(SharedString::from).collect()
+            } else {
+                Vec::new()
+            };
+            ui.set_all_lines(ModelRc::new(VecModel::from(lines)));
+            self.shown_listable = listable;
+        }
+        if self.shown.line_index != state.line_index
+            || self.shown.lyrics_generation != state.lyrics_generation
+        {
+            ui.set_current_index(state.line_index.map_or(-1, |i| i as i32));
+            let at = |offset: isize| -> SharedString {
+                state
+                    .line_index
+                    .and_then(|i| i.checked_add_signed(offset))
+                    .and_then(|i| state.all_lines.get(i))
+                    .filter(|_| listable)
+                    .map(SharedString::from)
+                    .unwrap_or_default()
+            };
+            // Before the first line, "next" is line 0, so the lines after it
+            // are lines 1 and 2.
+            ui.set_previous_2_text(at(-2));
+            ui.set_previous_3_text(at(-3));
+            ui.set_next_2_text(if state.line_index.is_some() { at(2) } else { first_lines(state, 1) });
+            ui.set_next_3_text(if state.line_index.is_some() { at(3) } else { first_lines(state, 2) });
+        }
+
+        if self.shown.words != state.words || self.shown.sung_words != state.sung_words {
+            ui.set_karaoke(!state.words.is_empty());
+            if !state.words.is_empty() {
+                match slint::StyledText::from_markdown(&karaoke_markup(&state.words, state.sung_words)) {
+                    Ok(text) => ui.set_karaoke_text(text),
+                    Err(e) => {
+                        crate::log!("karaoke markup rejected, showing the plain line: {e}");
+                        ui.set_karaoke(false);
+                    }
+                }
+            }
+        }
 
         let progress = if state.duration_ms > 0 {
             (state.position_ms as f32 / state.duration_ms as f32).clamp(0.0, 1.0)
@@ -104,7 +180,6 @@ impl OverlayPresenter {
         // so say so instead of showing it.
         let raw_line = line.to_string();
         let unsynced = is_unsynced(line);
-        ui.set_lyrics_notice(if unsynced { "Only unsynced lyrics found for this track" } else { "" }.into());
         let (previous, line, next) = if unsynced { ("", "", "") } else { (previous, line, next) };
 
         // Only an ordinary one-line advance has a row already showing `line`
@@ -116,6 +191,7 @@ impl OverlayPresenter {
 
         ui.set_current_text(line.into());
         ui.set_previous_text(previous.into());
+        ui.set_next_text(next.into());
         if advanced_by_one {
             self.advance(ui, next);
         } else {
@@ -225,6 +301,38 @@ fn set_instant(ui: &MainWindow, slot: usize, instant: bool) {
     }
 }
 
+/// Line `index` of the song, for the outer rows before the first line.
+fn first_lines(state: &PlaybackState, index: usize) -> SharedString {
+    state.all_lines.get(index).map(SharedString::from).unwrap_or_default()
+}
+
+/// The karaoke overlay for the current line: sung words white, the rest
+/// transparent so the dimmed row underneath shows through. Bold, to match the
+/// row's karaoke weight.
+fn karaoke_markup(words: &[String], sung: usize) -> String {
+    let mut markup = String::from("**");
+    for (i, word) in words.iter().enumerate() {
+        // Unsung matches `LyricStyle.unsung` in main.slint.
+        let color = if i < sung { "#ffffff" } else { "#ffffff70" };
+        markup.push_str(&format!("<font color=\"{color}\">{}</font>", escape_markdown(word)));
+    }
+    markup.push_str("**");
+    markup
+}
+
+/// Backslash-escapes every ASCII punctuation character, so lyrics containing
+/// `*`, `_`, `[`, `<`, `{` and the like render as written instead of as markup.
+fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_punctuation() {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Plain lyrics arrive as a single line holding every line of the song.
 pub(super) fn is_unsynced(line: &str) -> bool {
     line.contains('\n')
@@ -239,7 +347,20 @@ pub(super) fn format_mmss(ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_mmss, is_unsynced};
+    use super::{escape_markdown, format_mmss, is_unsynced, karaoke_markup};
+
+    #[test]
+    fn karaoke_markup_parses_even_with_markdown_in_the_lyrics() {
+        let words: Vec<String> = ["*Don't* ", "{stop} ", "<me> ", "_now_ ", "[1] ", "#2\\"]
+            .iter()
+            .map(|w| w.to_string())
+            .collect();
+        for sung in 0..=words.len() {
+            let markup = karaoke_markup(&words, sung);
+            assert!(slint::StyledText::from_markdown(&markup).is_ok(), "{markup}");
+        }
+        assert_eq!(escape_markdown("a*b"), "a\\*b");
+    }
 
     #[test]
     fn plain_lyrics_are_unsynced() {

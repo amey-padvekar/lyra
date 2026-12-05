@@ -3,8 +3,10 @@
 //! so the frame loop asks a single question per tick.
 
 use crate::hotkey::{HotkeyAction, HotkeyManager};
+use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::{MediaCommand, MediaSource};
-use crate::settings::HotkeySettings;
+use crate::playback::OffsetChange;
+use crate::settings::{HotkeySettings, KaraokeMode, LinesOnScreen};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use crate::tray::{Tray, TrayCommand};
 
@@ -22,6 +24,18 @@ pub struct SystemRequests {
     pub media_commands: Vec<MediaCommand>,
     /// A source picked from the tray: `Some(None)` = back to automatic.
     pub select_source: Option<Option<String>>,
+    /// Lyrics timing changes from the tray or hotkeys, in order.
+    pub lyrics_timing: Vec<OffsetChange>,
+    /// A lyrics provider order picked from the tray.
+    pub lyrics_order: Option<ProviderOrder>,
+    /// "Load .lrc file…" was picked from the tray.
+    pub load_lyrics_file: bool,
+    /// "Search lyrics…" was picked from the tray.
+    pub search_lyrics: bool,
+    /// A karaoke mode picked from the tray.
+    pub karaoke: Option<KaraokeMode>,
+    /// A line count picked from the tray.
+    pub lines_on_screen: Option<LinesOnScreen>,
 }
 
 /// Must be created on the UI event loop's thread, and kept alive for the
@@ -33,7 +47,12 @@ pub struct SystemEvents {
 }
 
 impl SystemEvents {
-    pub fn new(hotkey_settings: &HotkeySettings) -> Self {
+    pub fn new(
+        hotkey_settings: &HotkeySettings,
+        order: ProviderOrder,
+        lines: LinesOnScreen,
+        karaoke: KaraokeMode,
+    ) -> Self {
         let hotkeys = match HotkeyManager::new(hotkey_settings) {
             Ok(hotkeys) => Some(hotkeys),
             Err(e) => {
@@ -43,7 +62,7 @@ impl SystemEvents {
         };
         Self {
             hotkeys,
-            tray: create_tray(),
+            tray: create_tray(order, lines, karaoke),
         }
     }
 
@@ -57,9 +76,50 @@ impl SystemEvents {
                     requests.toggle_mini_player = !requests.toggle_mini_player;
                 }
                 HotkeyAction::Media(command) => requests.media_commands.push(command),
+                HotkeyAction::LyricsTiming(change) => requests.lyrics_timing.push(change),
             }
         }
         requests
+    }
+
+    /// Moves the tray's "Karaoke" check to `mode`.
+    pub fn show_karaoke(&self, mode: KaraokeMode) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_karaoke(mode);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = mode;
+    }
+
+    /// Moves the tray's "Lines on screen" check to `lines`.
+    pub fn show_lines_on_screen(&self, lines: LinesOnScreen) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_lines_on_screen(lines);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = lines;
+    }
+
+    /// Moves the tray's "Lyrics sources" check to `order`.
+    pub fn show_provider_order(&self, order: ProviderOrder) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_provider_order(order);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = order;
+    }
+
+    /// Shows the playing song's timing offset in the tray.
+    pub fn show_lyrics_offset(&self, offset_ms: i64) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_lyrics_offset(offset_ms);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = offset_ms;
     }
 
     /// Refreshes the tray's source list and check mark.
@@ -69,10 +129,10 @@ impl SystemEvents {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-fn create_tray() -> Option<TrayHandle> {
+fn create_tray(order: ProviderOrder, lines: LinesOnScreen, karaoke: KaraokeMode) -> Option<TrayHandle> {
     // This is the only way to quit, so failing to create it is worth shouting
     // about.
-    match Tray::new(run_on_startup()) {
+    match Tray::new(run_on_startup(), order, lines, karaoke) {
         Ok(tray) => Some(tray),
         Err(e) => {
             crate::log!("could not create tray icon — no way to quit from the UI: {e}");
@@ -82,7 +142,7 @@ fn create_tray() -> Option<TrayHandle> {
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-fn create_tray() -> Option<TrayHandle> {
+fn create_tray(_order: ProviderOrder, _lines: LinesOnScreen, _karaoke: KaraokeMode) -> Option<TrayHandle> {
     None
 }
 
@@ -136,6 +196,12 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
                 requests.toggle_mini_player = !requests.toggle_mini_player;
             }
             TrayCommand::SelectSource(id) => requests.select_source = Some(id),
+            TrayCommand::LyricsTiming(change) => requests.lyrics_timing.push(change),
+            TrayCommand::LyricsOrder(order) => requests.lyrics_order = Some(order),
+            TrayCommand::LoadLyricsFile => requests.load_lyrics_file = true,
+            TrayCommand::SearchLyrics => requests.search_lyrics = true,
+            TrayCommand::Karaoke(mode) => requests.karaoke = Some(mode),
+            TrayCommand::LinesOnScreen(lines) => requests.lines_on_screen = Some(lines),
         }
     }
     requests

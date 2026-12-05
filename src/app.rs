@@ -6,8 +6,11 @@
 mod system;
 mod workers;
 
-use workers::MediaRequest;
+use workers::{LyricsRequest, MediaRequest};
 
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -15,13 +18,18 @@ use slint::ComponentHandle;
 
 use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
+use crate::lyrics::user::{UserLyrics, lines_from_text};
 use crate::media::MediaSource;
 use crate::overlay::{
-    MiniPlayerPresenter, MiniPlayerWindow, OverlayPresenter, OverlayWindow,
+    LyricsSearchWindow, MiniPlayerPresenter, MiniPlayerWindow, OverlayPresenter, OverlayWindow,
+    grow_overlay_height,
     mini_player_is_visible, set_mini_player_visible,
 };
 use crate::playback::{PlaybackController, TrackId};
 use crate::settings::{Settings, SettingsStore};
+
+/// Room one outer lyric line takes on the card (14 px text plus the gap).
+const EXTRA_LINE_HEIGHT: f32 = 28.0;
 
 /// ~15 fps: smooth enough for the progress bar, cheap enough to idle at.
 const FRAME_INTERVAL: Duration = Duration::from_millis(66);
@@ -43,9 +51,15 @@ pub fn run() {
     let (np_tx, np_rx) = mpsc::channel::<NowPlaying>();
     let (media_tx, media_rx) = mpsc::channel::<MediaRequest>();
     let (sources_tx, sources_rx) = mpsc::channel::<Vec<MediaSource>>();
-    let (lyrics_req_tx, lyrics_req_rx) = mpsc::channel::<TrackId>();
+    let (lyrics_req_tx, lyrics_req_rx) = mpsc::channel::<LyricsRequest>();
     let (lyrics_res_tx, lyrics_res_rx) = mpsc::channel::<(TrackId, Vec<LyricLine>)>();
     let (seek_tx, seek_rx) = mpsc::channel::<f32>();
+    // "Load .lrc file" clicks, and the files then picked for a song.
+    let (load_tx, load_rx) = mpsc::channel::<()>();
+    let (file_tx, file_rx) = mpsc::channel::<(TrackId, PathBuf)>();
+    // "Search lyrics" clicks, and the lyrics then chosen for a song.
+    let (search_tx, search_rx) = mpsc::channel::<()>();
+    let (chosen_tx, chosen_rx) = mpsc::channel::<(TrackId, String)>();
 
     // Before the worker starts polling, so the first poll already follows the
     // saved source.
@@ -55,7 +69,7 @@ pub fn run() {
     workers::spawn_lyrics(lyrics_req_rx, lyrics_res_tx);
 
     // The overlay keeps its own handle for geometry; this one records the
-    // source preference. Both go through read-modify-write, so neither
+    // source preference and lyrics timing. Both go through read-modify-write, so neither
     // clobbers the other's fields.
     let source_store = SettingsStore::new().ok();
     let overlay = match OverlayWindow::new(settings.window, store) {
@@ -119,6 +133,24 @@ pub fn run() {
             crate::log!("could not hide overlay: {e}");
         }
     });
+    let search = LyricsSearchWindow::new()
+        .inspect_err(|e| crate::log!("could not create the lyrics search window, continuing without it: {e}"))
+        .ok();
+    if let Some(search) = &search {
+        search.on_choose(move |track, text| {
+            let _ = chosen_tx.send((track, text));
+        });
+        let search_load_tx = load_tx.clone();
+        search.on_load_file(move || {
+            let _ = search_load_tx.send(());
+        });
+    }
+    overlay.on_load_lyrics_file(move || {
+        let _ = load_tx.send(());
+    });
+    overlay.on_search_lyrics(move || {
+        let _ = search_tx.send(());
+    });
     overlay.on_media_command(move |command| {
         if media_tx.send(MediaRequest::Command(command)).is_err() {
             crate::log!("media thread is gone, dropping {command:?}");
@@ -134,9 +166,25 @@ pub fn run() {
         }
     });
 
-    let system = system::SystemEvents::new(&settings.hotkeys);
+    let mut provider_order = settings.lyrics.provider_order;
+    let mut lines_on_screen = settings.lyrics.lines_on_screen;
+    let mut karaoke = settings.lyrics.karaoke;
+    let system = system::SystemEvents::new(
+        &settings.hotkeys,
+        provider_order,
+        lines_on_screen,
+        karaoke,
+    );
     let mut playback = PlaybackController::new();
+    playback.set_karaoke(karaoke);
+    playback.set_saved_offsets(settings.lyrics.offsets.clone());
+    let mut shown_offset = 0;
+    let user_lyrics = UserLyrics::new()
+        .inspect_err(|e| crate::log!("could not open user lyrics, loading files disabled: {e}"))
+        .ok();
+    let dialog_open = Rc::new(Cell::new(false));
     let mut presenter = OverlayPresenter::new(weak.clone());
+    presenter.set_extra_lines(lines_on_screen.extra_per_side());
     let mut mini_presenter = MiniPlayerPresenter::new(mini_weak.clone());
     let mut sources: Vec<MediaSource> = Vec::new();
     system.show_sources(&sources, selected_source.as_deref());
@@ -201,7 +249,11 @@ pub fn run() {
 
         while let Ok(np) = np_rx.try_recv() {
             if let Some(track_id) = playback.on_now_playing(np) {
-                let _ = lyrics_req_tx.send(track_id);
+                let _ = lyrics_req_tx.send(LyricsRequest {
+                    track: track_id,
+                    order: provider_order,
+                    refresh: false,
+                });
             }
         }
 
@@ -210,6 +262,125 @@ pub fn run() {
         }
 
         let now = Instant::now();
+
+        if let Some(order) = requests.lyrics_order {
+            system.show_provider_order(order);
+        }
+        if let Some(order) = requests.lyrics_order
+            && order != provider_order
+        {
+            crate::log!("lyrics sources: {}", order.label());
+            provider_order = order;
+            system.show_provider_order(order);
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.lyrics.provider_order = order)
+            {
+                crate::log!("could not save lyrics sources: {e}");
+            }
+            // Ask again for the playing song, past the cache, so the change
+            // shows now rather than on the next song.
+            if let Some(track) = playback.current_track() {
+                let _ = lyrics_req_tx.send(LyricsRequest {
+                    track: track.clone(),
+                    order,
+                    refresh: true,
+                });
+            }
+        }
+
+        let load_clicked = load_rx.try_iter().count() > 0;
+        if (requests.load_lyrics_file || load_clicked)
+            && !dialog_open.get()
+            && let Some(track) = playback.current_track().cloned()
+        {
+            open_lyrics_file_dialog(track, file_tx.clone(), dialog_open.clone());
+        }
+        let search_clicked = search_rx.try_iter().count() > 0;
+        if (requests.search_lyrics || search_clicked)
+            && let Some(search) = &search
+            && let Some(track) = playback.current_track().cloned()
+        {
+            search.open(track);
+        }
+        for (track, text) in chosen_rx.try_iter() {
+            let lines = match &user_lyrics {
+                Some(store) => store.set(&track.0, &track.1, &text).unwrap_or_else(|e| {
+                    crate::log!("lyrics: could not save the chosen lyrics: {e}");
+                    Some(lines_from_text(&text))
+                }),
+                None => Some(lines_from_text(&text)),
+            };
+            if let Some(lines) = lines.filter(|lines| !lines.is_empty()) {
+                crate::log!("lyrics: using searched lyrics for {} - {}", track.0, track.1);
+                playback.on_lyrics(&track, lines);
+            }
+        }
+        for (track, path) in file_rx.try_iter() {
+            let Some(store) = &user_lyrics else {
+                continue;
+            };
+            match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|text| store.set(&track.0, &track.1, &text)) {
+                Ok(Some(lines)) => {
+                    crate::log!("lyrics: loaded {} for {} - {}", path.display(), track.0, track.1);
+                    playback.on_lyrics(&track, lines);
+                }
+                Ok(None) => crate::log!("lyrics: {} holds no lyrics, ignored", path.display()),
+                Err(e) => crate::log!("lyrics: could not load {}: {e}", path.display()),
+            }
+        }
+
+        // Re-check even when unchanged: clicking the checked item unchecks it.
+        if let Some(mode) = requests.karaoke {
+            system.show_karaoke(mode);
+        }
+        if let Some(mode) = requests.karaoke
+            && mode != karaoke
+        {
+            karaoke = mode;
+            crate::log!("lyrics: karaoke {}", mode.label());
+            playback.set_karaoke(mode);
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.lyrics.karaoke = karaoke)
+            {
+                crate::log!("could not save the karaoke setting: {e}");
+            }
+        }
+
+        if let Some(lines) = requests.lines_on_screen {
+            system.show_lines_on_screen(lines);
+        }
+        if let Some(lines) = requests.lines_on_screen
+            && lines != lines_on_screen
+        {
+            crate::log!("lyrics: {} lines on screen", lines.count());
+            // Each extra pair of lines needs about one more line height on
+            // each side, so the card grows (or shrinks) to keep them in view.
+            let rows = (lines.extra_per_side() - lines_on_screen.extra_per_side()) as f32;
+            grow_overlay_height(&weak, rows * 2.0 * EXTRA_LINE_HEIGHT);
+            lines_on_screen = lines;
+            presenter.set_extra_lines(lines.extra_per_side());
+            system.show_lines_on_screen(lines);
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.lyrics.lines_on_screen = lines)
+            {
+                crate::log!("could not save lines on screen: {e}");
+            }
+        }
+
+        for change in requests.lyrics_timing {
+            if let Some((key, offset)) = playback.change_offset(change, now)
+                && let Some(store) = &source_store
+                && let Err(e) = store.update(|s| {
+                    if offset == 0 {
+                        s.lyrics.offsets.remove(&key);
+                    } else {
+                        s.lyrics.offsets.insert(key.clone(), offset);
+                    }
+                })
+            {
+                crate::log!("could not save lyrics timing: {e}");
+            }
+        }
 
         // Only the last click of a tick matters — an earlier one in the same
         // frame is already superseded.
@@ -221,11 +392,39 @@ pub fn run() {
         }
 
         let state = playback.state(now);
+        if state.offset_ms != shown_offset {
+            shown_offset = state.offset_ms;
+            system.show_lyrics_offset(shown_offset);
+        }
         presenter.render(state);
         mini_presenter.render(state);
     });
 
     if let Err(e) = overlay.run() {
         crate::log!("overlay window error: {e}");
+    }
+}
+
+/// Opens the "choose a lyrics file" dialog without blocking the frame loop:
+/// it runs as a future on Slint's event loop, and the picked file comes back
+/// on `file_tx`, tagged with the song it was picked for.
+fn open_lyrics_file_dialog(track: TrackId, file_tx: mpsc::Sender<(TrackId, PathBuf)>, dialog_open: Rc<Cell<bool>>) {
+    dialog_open.set(true);
+    let title = format!("Lyrics for {} – {}", track.0, track.1);
+    let open = dialog_open.clone();
+    let spawned = slint::spawn_local(async move {
+        let picked = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .add_filter("Lyrics", &["lrc", "txt"])
+            .pick_file()
+            .await;
+        open.set(false);
+        if let Some(file) = picked {
+            let _ = file_tx.send((track, file.path().to_path_buf()));
+        }
+    });
+    if let Err(e) = spawned {
+        crate::log!("could not open the lyrics file dialog: {e}");
+        dialog_open.set(false);
     }
 }
