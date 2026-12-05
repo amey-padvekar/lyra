@@ -6,7 +6,7 @@ use crate::hotkey::{HotkeyAction, HotkeyManager};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::{MediaCommand, MediaSource};
 use crate::playback::OffsetChange;
-use crate::settings::{HotkeySettings, KaraokeMode, LinesOnScreen};
+use crate::settings::{ColourMode, HotkeySettings, KaraokeMode, LinesOnScreen, MenuChoices, OverlayMode};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use crate::tray::{Tray, TrayCommand};
 
@@ -34,6 +34,18 @@ pub struct SystemRequests {
     pub search_lyrics: bool,
     /// A karaoke mode picked from the tray.
     pub karaoke: Option<KaraokeMode>,
+    /// A colour mode picked from the tray.
+    pub colours: Option<ColourMode>,
+    /// A card layout picked from the tray.
+    pub mode: Option<OverlayMode>,
+    /// The cycle-mode hotkey was pressed.
+    pub cycle_mode: bool,
+    /// "Snap to edges" was clicked in the tray.
+    pub toggle_snapping: bool,
+    /// Click-through was toggled from the tray or its hotkey.
+    pub toggle_click_through: bool,
+    /// "Settings…" was picked from the tray.
+    pub open_settings: bool,
     /// A line count picked from the tray.
     pub lines_on_screen: Option<LinesOnScreen>,
 }
@@ -42,16 +54,15 @@ pub struct SystemRequests {
 /// app's lifetime: both the tray icon and the hotkey manager are backed by
 /// hidden windows pumped by that loop, and dropping them unregisters them.
 pub struct SystemEvents {
-    hotkeys: Option<HotkeyManager>,
+    /// Replaced when the bindings change, hence the `RefCell`.
+    hotkeys: std::cell::RefCell<Option<HotkeyManager>>,
     tray: Option<TrayHandle>,
 }
 
 impl SystemEvents {
     pub fn new(
         hotkey_settings: &HotkeySettings,
-        order: ProviderOrder,
-        lines: LinesOnScreen,
-        karaoke: KaraokeMode,
+        choices: MenuChoices,
     ) -> Self {
         let hotkeys = match HotkeyManager::new(hotkey_settings) {
             Ok(hotkeys) => Some(hotkeys),
@@ -61,15 +72,40 @@ impl SystemEvents {
             }
         };
         Self {
-            hotkeys,
-            tray: create_tray(order, lines, karaoke),
+            hotkeys: std::cell::RefCell::new(hotkeys),
+            tray: create_tray(choices),
         }
+    }
+
+    /// Registers `settings` in place of the current bindings. Returns the
+    /// bindings that couldn't be registered (taken by another app, say).
+    pub fn rebind_hotkeys(&self, settings: &HotkeySettings) -> Vec<String> {
+        // The old manager goes first, so its registrations are released
+        // before the new ones claim the same keys.
+        self.hotkeys.borrow_mut().take();
+        match HotkeyManager::new(settings) {
+            Ok(manager) => {
+                let failed = manager.failed().to_vec();
+                *self.hotkeys.borrow_mut() = Some(manager);
+                failed
+            }
+            Err(e) => {
+                crate::log!("could not re-register global hotkeys: {e}");
+                vec![settings.toggle_overlay.clone()]
+            }
+        }
+    }
+
+    /// Bindings that are set but not registered.
+    pub fn failed_hotkeys(&self) -> Vec<String> {
+        self.hotkeys.borrow().as_ref().map(|m| m.failed().to_vec()).unwrap_or_default()
     }
 
     /// Non-blocking.
     pub fn poll(&self) -> SystemRequests {
         let mut requests = tray_requests(self.tray.as_ref());
-        for action in self.hotkeys.iter().flat_map(HotkeyManager::poll) {
+        let actions = self.hotkeys.borrow().as_ref().map(HotkeyManager::poll).unwrap_or_default();
+        for action in actions {
             match action {
                 HotkeyAction::ToggleOverlay => requests.toggle_overlay = true,
                 HotkeyAction::ToggleMiniPlayer => {
@@ -77,6 +113,8 @@ impl SystemEvents {
                 }
                 HotkeyAction::Media(command) => requests.media_commands.push(command),
                 HotkeyAction::LyricsTiming(change) => requests.lyrics_timing.push(change),
+                HotkeyAction::CycleMode => requests.cycle_mode = true,
+                HotkeyAction::ToggleClickThrough => requests.toggle_click_through = true,
             }
         }
         requests
@@ -87,6 +125,64 @@ impl SystemEvents {
         #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         if let Some(tray) = &self.tray {
             tray.set_karaoke(mode);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = mode;
+    }
+
+    /// Whether Lyra starts at login; `None` where there's no such setting.
+    pub fn run_on_startup(&self) -> Option<bool> {
+        run_on_startup()
+    }
+
+    /// Turns starting at login on or off (from the settings window), and
+    /// updates the tray's check to match.
+    pub fn set_run_on_startup(&self, on: bool) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if run_on_startup().is_some_and(|now| now != on)
+            && let Some(tray) = &self.tray
+        {
+            toggle_run_on_startup(tray);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = on;
+    }
+
+    /// Sets the tray's "Click-through" check.
+    pub fn show_click_through(&self, on: bool) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_click_through(on);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = on;
+    }
+
+    /// Sets the tray's "Snap to edges" check.
+    pub fn show_snapping(&self, on: bool) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_snapping(on);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = on;
+    }
+
+    /// Moves the tray's "Mode" check to `mode`.
+    pub fn show_mode(&self, mode: OverlayMode) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_mode(mode);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = mode;
+    }
+
+    /// Moves the tray's "Colours" check to `mode`.
+    pub fn show_colours(&self, mode: ColourMode) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_colours(mode);
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         let _ = mode;
@@ -129,10 +225,10 @@ impl SystemEvents {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-fn create_tray(order: ProviderOrder, lines: LinesOnScreen, karaoke: KaraokeMode) -> Option<TrayHandle> {
+fn create_tray(choices: MenuChoices) -> Option<TrayHandle> {
     // This is the only way to quit, so failing to create it is worth shouting
     // about.
-    match Tray::new(run_on_startup(), order, lines, karaoke) {
+    match Tray::new(run_on_startup(), choices) {
         Ok(tray) => Some(tray),
         Err(e) => {
             crate::log!("could not create tray icon — no way to quit from the UI: {e}");
@@ -142,7 +238,7 @@ fn create_tray(order: ProviderOrder, lines: LinesOnScreen, karaoke: KaraokeMode)
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-fn create_tray(_order: ProviderOrder, _lines: LinesOnScreen, _karaoke: KaraokeMode) -> Option<TrayHandle> {
+fn create_tray(_choices: MenuChoices) -> Option<TrayHandle> {
     None
 }
 
@@ -201,6 +297,11 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             TrayCommand::LoadLyricsFile => requests.load_lyrics_file = true,
             TrayCommand::SearchLyrics => requests.search_lyrics = true,
             TrayCommand::Karaoke(mode) => requests.karaoke = Some(mode),
+            TrayCommand::Colours(mode) => requests.colours = Some(mode),
+            TrayCommand::Mode(mode) => requests.mode = Some(mode),
+            TrayCommand::ToggleSnapping => requests.toggle_snapping = true,
+            TrayCommand::ToggleClickThrough => requests.toggle_click_through = true,
+            TrayCommand::OpenSettings => requests.open_settings = true,
             TrayCommand::LinesOnScreen(lines) => requests.lines_on_screen = Some(lines),
         }
     }

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phase 3 album colours</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+button{font:inherit;border:0;padding:0;cursor:pointer;background:transparent;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:inherit}
+.tint{transition:background-color .6s ease, color .6s ease, border-color .6s ease}
+@media (prefers-reduced-motion: reduce){.tint{transition:none}}
+</style>
+</helmet>
+<div style="width: 1440px; height: 640px; box-sizing: border-box; padding: 40px; background: #2b2d33; font-family: Inter, system-ui, sans-serif; display: flex; gap: 40px; align-items: flex-start; color: #c9ccd3">
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">Lyrics card · tinted from the cover</div>
+    <div class="tint" style="width: 440px; height: 296px; box-sizing: border-box; border-radius: 20px; border: 1px solid {{ ink10 }}; background: {{ cardBg }}; box-shadow: 0 16px 40px rgba(0,0,0,0.35); padding: 12px 20px 20px; display: flex; flex-direction: column">
+      <div style="height: 44px; display: flex; align-items: center; gap: 10px; font-size: 12px">
+        <div class="tint" style="position: relative; overflow: hidden; width: 22px; height: 22px; border-radius: 6px; background: {{ coverBg }}; display: {{ thumbShow }}" aria-hidden="true">
+          <div class="tint" style="position: absolute; left: 4px; top: 4px; width: 12px; height: 12px; border-radius: 6px; background: {{ coverMark }}"></div>
+        </div>
+        <div class="tint" style="width: 6px; height: 6px; border-radius: 3px; background: {{ accent }}; display: {{ dotShow }}"></div>
+        <span class="tint" style="font-weight: 600; color: {{ ink }}">{{ title }}</span>
+        <span class="tint" style="color: {{ ink66 }}">{{ artist }}</span>
+        <span class="tint" style="margin-left: auto; color: {{ ink66 }}; font-size: 11px">Music</span>
+      </div>
+      <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; text-align: center">
+        <div class="tint" style="font-size: 15px; color: {{ ink52 }}">{{ prev }}</div>
+        <div class="tint" style="font-size: 24px; font-weight: 650; line-height: 1.25; color: {{ ink }}">
+          <span>{{ sung }} </span><span class="tint" style="color: {{ ink44 }}">{{ unsung }}</span>
+        </div>
+        <div class="tint" style="font-size: 16px; color: {{ ink64 }}">{{ next }}</div>
+      </div>
+      <div style="height: 3px; border-radius: 2px; background: {{ ink16 }}"><div class="tint" style="width: 42%; height: 3px; border-radius: 2px; background: {{ accent }}"></div></div>
+    </div>
+    <div style="width: 440px; font-size: 12px; line-height: 1.5; color: #a6a7b0">The header's dot becomes a small cover. The card takes a dark shade of the cover; the progress bar and the playing dot take its brightest colour. Layout, sizes and karaoke stay as they are.</div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">Mini-player · artwork replaces the letter</div>
+      <div class="tint" style="width: 400px; height: 76px; box-sizing: border-box; border-radius: 18px; border: 1px solid {{ ink10 }}; background: {{ cardBg }}; box-shadow: 0 12px 32px rgba(0,0,0,0.32); padding: 10px; display: flex; align-items: center; gap: 12px">
+        <div class="tint" style="position: relative; overflow: hidden; width: 56px; height: 56px; flex-shrink: 0; border-radius: 12px; background: {{ coverBg }}; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; color: rgba(255,255,255,0.85)" aria-hidden="true">
+          <div class="tint" style="position: absolute; left: 12px; top: 12px; width: 30px; height: 30px; border-radius: 15px; background: {{ coverMark }}; display: {{ thumbShow }}"></div>
+          <span style="display: {{ dotShow }}">{{ initial }}</span>
+        </div>
+        <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+          <div class="tint" style="font-size: 13px; font-weight: 650; color: {{ ink }}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ title }} <span class="tint" style="font-weight: 400; color: {{ ink66 }}">· {{ artist }}</span></div>
+          <div class="tint" style="font-size: 12px; color: {{ ink80 }}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ sung }} {{ unsung }}</div>
+          <div style="height: 3px; border-radius: 2px; background: {{ ink16 }}"><div class="tint" style="width: 42%; height: 3px; border-radius: 2px; background: {{ accent }}"></div></div>
+        </div>
+        <button aria-label="Pause" class="tint" style="width: 44px; height: 44px; border-radius: 22px; background: {{ accent }}"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="{{ onAccent }}"></rect><rect x="14" y="5" width="4" height="14" rx="1" fill="{{ onAccent }}"></rect></svg></button>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">Try another song (click a cover)</div>
+      <div style="display: flex; gap: 12px">
+        <sc-for list="{{ albums }}" as="a" hint-placeholder-count="4">
+          <button aria-label="{{ a.label }}" aria-pressed="{{ a.pressed }}" onClick="{{ a.pick }}" style="flex-direction: column; gap: 6px; width: 88px">
+            <div style="position: relative; overflow: hidden; width: 88px; height: 88px; border-radius: 12px; background: {{ a.bg }}; outline: 2px solid {{ a.ring }}; outline-offset: 3px; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; color: rgba(255,255,255,0.8)">
+              <div style="position: absolute; left: 18px; top: 18px; width: 48px; height: 48px; border-radius: 24px; background: {{ a.mark }}; display: {{ a.markShow }}"></div>
+              <span style="display: {{ a.letterShow }}">{{ a.initial }}</span>
+            </div>
+            <span style="font-size: 11px; color: #c9ccd3">{{ a.title }}</span>
+          </button>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 16px; width: 420px; padding-top: 28px; font-size: 13px; line-height: 1.55">
+    <div style="font-size: 15px; font-weight: 650; color: #ffffff">Colours</div>
+    <div role="radiogroup" aria-label="Colours" style="display: flex; padding: 3px; border-radius: 12px; background: rgba(255,255,255,0.06); width: fit-content">
+      <sc-for list="{{ modes }}" as="m" hint-placeholder-count="3">
+        <button role="radio" aria-checked="{{ m.checked }}" onClick="{{ m.pick }}" style="height: 36px; padding: 0 14px; border-radius: 9px; font-size: 12px; font-weight: 600; background: {{ m.bg }}; color: {{ m.fg }}">{{ m.label }}</button>
+      </sc-for>
+    </div>
+    <div>{{ modeNote }}</div>
+    <div><b style="color: #ffffff">Readable first.</b> The tint is darkened until white lyrics keep at least 4.5:1 contrast, and a grey or near-black cover borrows its most colourful area instead.</div>
+    <div><b style="color: #ffffff">Smooth.</b> On a new song the colours fade over about half a second, as the covers here do.</div>
+    <div style="color: #9c9da6">Artwork comes from the media session on Windows, <code>artUrl</code> on Linux and the now-playing info on macOS. Without artwork, Lyra keeps its own dark theme and the letter tile.</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":640}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.albums = [
+      { title: 'Coastline', artist: 'Sample Artist', bg: '#3f8f8a', mark: '#f0d98a', tint: '#1d3a40', accent: '#8fe0d4',
+        prev: 'the radio was playing something old', sung: 'We were running', unsung: 'out of daylight', next: 'chasing headlights down the coast' },
+      { title: 'Paper Lanterns', artist: 'Another Artist', bg: '#c9683f', mark: '#f3c27a', tint: '#45291f', accent: '#f3b27a',
+        prev: 'we lit them one by one', sung: 'and let the river', unsung: 'carry them home', next: 'downstream, past the bridge' },
+      { title: 'Night Bus', artist: 'Third Artist', bg: '#3b3f8f', mark: '#e66fa8', tint: '#23203f', accent: '#d6a6ff',
+        prev: 'every window full of strangers', sung: 'and I know', unsung: 'every stop by heart', next: 'the driver hums along' },
+      { title: 'No artwork', artist: 'Unknown Artist', bg: '#34363d', mark: null, tint: 'rgba(17,18,22,0.95)', accent: '#8AB4FF',
+        prev: 'some players send no cover', sung: 'so the card stays', unsung: 'in Lyra dark', next: 'with the letter tile' }
+    ];
+    this.state = { album: 0, mode: 0 };
+  }
+  ink(light) {
+    const c = light ? '20,22,28' : '255,255,255';
+    const v = { ink: light ? '#14161c' : '#ffffff' };
+    for (const n of [10, 16, 44, 52, 64, 66, 80]) {
+      const alpha = light ? Math.min(0.92, n / 100 + 0.12) : n / 100;
+      v['ink' + n] = 'rgba(' + c + ',' + alpha + ')';
+    }
+    return v;
+  }
+  renderVals() {
+    const a = this.albums[this.state.album];
+    const mode = this.state.mode;
+    const hasArt = !!a.mark;
+    const light = mode === 2;
+    const tinted = mode === 0 && hasArt;
+    const modes = ['Album colours', 'Lyra dark', 'Light'];
+    const notes = [
+      'Album colours (default): every song brings its own tint.',
+      'Lyra dark: the Vega look you have now, whatever the cover. The cover still shows in the header and the mini-player.',
+      'Light: for bright desktops. A pale card with dark lyrics; the cover still shows.'
+    ];
+    const ink = this.ink(light);
+    return {
+      ...ink,
+      title: a.title,
+      artist: a.artist,
+      prev: a.prev, sung: a.sung, unsung: a.unsung, next: a.next,
+      initial: a.title[0],
+      cardBg: light ? 'rgba(244,245,248,0.97)' : (tinted ? a.tint : 'rgba(17,18,22,0.95)'),
+      accent: tinted ? a.accent : (light ? '#2f5fc4' : '#8AB4FF'),
+      onAccent: light ? '#ffffff' : '#0d0f14',
+      coverBg: a.bg,
+      coverMark: a.mark || 'transparent',
+      thumbShow: hasArt ? 'block' : 'none',
+      dotShow: hasArt ? 'none' : 'block',
+      albums: this.albums.map((x, i) => ({
+        title: x.title,
+        label: 'Play ' + x.title,
+        bg: x.bg,
+        mark: x.mark || 'transparent',
+        markShow: x.mark ? 'block' : 'none',
+        letterShow: x.mark ? 'none' : 'block',
+        initial: x.title[0],
+        ring: i === this.state.album ? '#ffffff' : 'transparent',
+        pressed: i === this.state.album ? 'true' : 'false',
+        pick: () => this.setState({ album: i })
+      })),
+      modes: modes.map((label, i) => ({
+        label,
+        checked: i === mode ? 'true' : 'false',
+        bg: i === mode ? 'rgba(255,255,255,0.14)' : 'transparent',
+        fg: i === mode ? '#ffffff' : '#9c9da6',
+        pick: () => this.setState({ mode: i })
+      })),
+      modeNote: notes[mode]
+    };
+  }
+}
+</script>
+</body>
+</html>

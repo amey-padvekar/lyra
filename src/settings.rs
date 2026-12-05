@@ -30,9 +30,25 @@ pub struct Settings {
     pub window: Option<WindowGeometry>,
     /// The mini-player's own position and size.
     pub mini_player_window: Option<WindowGeometry>,
+    /// The card's geometry in compact and artwork modes (`window` is the
+    /// expanded card's, as it always was).
+    pub compact_window: Option<WindowGeometry>,
+    pub artwork_window: Option<WindowGeometry>,
     pub hotkeys: HotkeySettings,
     pub media: MediaSettings,
     pub lyrics: LyricsSettings,
+    pub appearance: AppearanceSettings,
+    pub behaviour: BehaviourSettings,
+}
+
+/// What Lyra does by itself when the song changes. Both off by default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BehaviourSettings {
+    /// A system notification with the song and whether lyrics were found.
+    pub notify_on_new_song: bool,
+    /// A hidden card comes up for the song's first seconds, then hides.
+    pub show_on_new_song: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -72,6 +88,260 @@ impl KaraokeMode {
             KaraokeMode::AllSongs => "On for every song",
             KaraokeMode::WordTimedOnly => "Only songs with word timings",
             KaraokeMode::Off => "Off",
+        }
+    }
+}
+
+/// The settings the tray shows as check marks, for building its menus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MenuChoices {
+    pub provider_order: ProviderOrder,
+    pub lines_on_screen: LinesOnScreen,
+    pub karaoke: KaraokeMode,
+    pub colours: ColourMode,
+    pub mode: OverlayMode,
+    pub snap_to_edges: bool,
+    pub click_through: bool,
+}
+
+impl Settings {
+    pub fn menu_choices(&self) -> MenuChoices {
+        MenuChoices {
+            provider_order: self.lyrics.provider_order,
+            lines_on_screen: self.lyrics.lines_on_screen,
+            karaoke: self.lyrics.karaoke,
+            colours: self.appearance.colours,
+            mode: self.appearance.mode,
+            snap_to_edges: self.appearance.snap_to_edges,
+            click_through: self.appearance.click_through,
+        }
+    }
+}
+
+/// Window colours.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppearanceSettings {
+    pub colours: ColourMode,
+    /// Which layout the card uses.
+    pub mode: OverlayMode,
+    /// Whether a window dropped near a screen edge snaps to it.
+    #[serde(default = "yes")]
+    pub snap_to_edges: bool,
+    /// The card lets clicks through to the window behind it.
+    pub click_through: bool,
+    /// Progress bar, playing dot and buttons.
+    pub highlight: Highlight,
+    pub lyrics_size: LyricsSize,
+    /// Of the lyrics in compact and expanded modes; artwork mode is always
+    /// left-aligned beside the cover.
+    pub alignment: LyricAlign,
+    /// The card's opacity in percent, 50–100.
+    pub card_opacity: u8,
+    /// The lyrics' typeface.
+    pub font: FontChoice,
+    /// Blur what's behind the card, where the OS can (macOS, KDE).
+    pub blur: bool,
+}
+
+/// Typeface for the card and mini-player: a few families every OS ships,
+/// rather than a list of installed fonts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FontChoice {
+    #[default]
+    System,
+    Serif,
+    Monospace,
+}
+
+impl FontChoice {
+    pub const ALL: [FontChoice; 3] = [FontChoice::System, FontChoice::Serif, FontChoice::Monospace];
+
+    /// The family name to give Slint; empty means its default. Concrete
+    /// names per OS: Slint doesn't resolve generic ones like "serif".
+    pub fn family(self) -> &'static str {
+        match self {
+            FontChoice::System => "",
+            FontChoice::Serif if cfg!(target_os = "linux") => "DejaVu Serif",
+            FontChoice::Serif => "Georgia",
+            FontChoice::Monospace if cfg!(target_os = "macos") => "Menlo",
+            FontChoice::Monospace if cfg!(target_os = "windows") => "Consolas",
+            FontChoice::Monospace => "DejaVu Sans Mono",
+        }
+    }
+}
+
+/// The highlight colour: the cover's, or a fixed one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Highlight {
+    /// The cover's bright colour in album-colours mode; ice blue otherwise.
+    #[default]
+    Album,
+    IceBlue,
+    Amber,
+    Mint,
+    Coral,
+}
+
+impl Highlight {
+    pub const ALL: [Highlight; 5] = [Highlight::Album, Highlight::IceBlue, Highlight::Amber, Highlight::Mint, Highlight::Coral];
+
+    /// The fixed colour, or `None` to follow the cover.
+    pub fn rgb(self) -> Option<[u8; 3]> {
+        match self {
+            Highlight::Album => None,
+            Highlight::IceBlue => Some([0x8a, 0xb4, 0xff]),
+            Highlight::Amber => Some([0xf2, 0xb0, 0x5e]),
+            Highlight::Mint => Some([0x6f, 0xd3, 0xb8]),
+            Highlight::Coral => Some([0xff, 0x8f, 0x70]),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Highlight::Album => "From the album",
+            Highlight::IceBlue => "Ice blue",
+            Highlight::Amber => "Amber",
+            Highlight::Mint => "Mint",
+            Highlight::Coral => "Coral",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricsSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl LyricsSize {
+    pub const ALL: [LyricsSize; 3] = [LyricsSize::Small, LyricsSize::Medium, LyricsSize::Large];
+
+    /// Current, previous and next line sizes in logical px.
+    pub fn sizes(self) -> (f32, f32, f32) {
+        match self {
+            LyricsSize::Small => (20.0, 13.0, 14.0),
+            LyricsSize::Medium => (24.0, 15.0, 16.0),
+            LyricsSize::Large => (28.0, 17.0, 19.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricAlign {
+    Left,
+    #[default]
+    Centre,
+    Right,
+}
+
+impl LyricAlign {
+    pub const ALL: [LyricAlign; 3] = [LyricAlign::Left, LyricAlign::Centre, LyricAlign::Right];
+}
+
+/// Card opacities offered in the settings window.
+pub const CARD_OPACITIES: [u8; 4] = [70, 85, 95, 100];
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self {
+            colours: ColourMode::default(),
+            mode: OverlayMode::default(),
+            snap_to_edges: true,
+            click_through: false,
+            highlight: Highlight::default(),
+            lyrics_size: LyricsSize::default(),
+            alignment: LyricAlign::default(),
+            card_opacity: 95,
+            font: FontChoice::default(),
+            blur: false,
+        }
+    }
+}
+
+/// The card's layouts. Each keeps its own size and position.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayMode {
+    /// The current line only, like a subtitle strip.
+    Compact,
+    /// The full card: previous / current / next, track info, transport.
+    #[default]
+    Expanded,
+    /// The cover beside left-aligned lyrics.
+    Artwork,
+}
+
+impl OverlayMode {
+    pub const ALL: [OverlayMode; 3] = [OverlayMode::Compact, OverlayMode::Expanded, OverlayMode::Artwork];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            OverlayMode::Compact => "Compact",
+            OverlayMode::Expanded => "Expanded",
+            OverlayMode::Artwork => "Artwork",
+        }
+    }
+
+    /// The mode after this one, for the cycle hotkey.
+    pub fn next(self) -> Self {
+        match self {
+            OverlayMode::Compact => OverlayMode::Expanded,
+            OverlayMode::Expanded => OverlayMode::Artwork,
+            OverlayMode::Artwork => OverlayMode::Compact,
+        }
+    }
+
+    /// Size (logical px) the first time a mode is used.
+    pub fn default_size(self) -> (f32, f32) {
+        match self {
+            OverlayMode::Compact => (520.0, 64.0),
+            OverlayMode::Expanded => (440.0, 280.0),
+            OverlayMode::Artwork => (520.0, 200.0),
+        }
+    }
+
+    /// This mode's saved geometry in `settings`.
+    pub fn geometry(self, settings: &mut Settings) -> &mut Option<WindowGeometry> {
+        match self {
+            OverlayMode::Compact => &mut settings.compact_window,
+            OverlayMode::Expanded => &mut settings.window,
+            OverlayMode::Artwork => &mut settings.artwork_window,
+        }
+    }
+}
+
+/// Where the card's colours come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColourMode {
+    /// Tinted from the playing song's cover (Lyra's own when there is none).
+    #[default]
+    AlbumColours,
+    /// Always Lyra's own dark card and ice-blue accent.
+    LyraDark,
+    /// A pale card with dark lyrics, for bright desktops.
+    Light,
+}
+
+impl ColourMode {
+    pub const ALL: [ColourMode; 3] = [ColourMode::AlbumColours, ColourMode::LyraDark, ColourMode::Light];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ColourMode::AlbumColours => "Album colours",
+            ColourMode::LyraDark => "Lyra dark",
+            ColourMode::Light => "Light",
         }
     }
 }
@@ -158,6 +428,31 @@ pub struct HotkeySettings {
     /// Lyrics timing for the playing song, ±0.5 s per press.
     pub lyrics_earlier: String,
     pub lyrics_later: String,
+    /// Compact → expanded → artwork. Opt-in: the obvious Ctrl+Shift+M is
+    /// already Chrome's profile switcher on Windows and Slack's.
+    pub cycle_mode: String,
+    /// Lock / unlock the card (click-through). Opt-in; the tray always can.
+    pub toggle_click_through: String,
+}
+
+impl HotkeySettings {
+    /// The bindings in the order the settings window lists them.
+    pub fn slot(&mut self, index: usize) -> Option<&mut String> {
+        Some(match index {
+            0 => &mut self.toggle_overlay,
+            1 => &mut self.toggle_mini_player,
+            2 => &mut self.play_pause,
+            3 => &mut self.next,
+            4 => &mut self.previous,
+            5 => &mut self.volume_up,
+            6 => &mut self.volume_down,
+            7 => &mut self.lyrics_earlier,
+            8 => &mut self.lyrics_later,
+            9 => &mut self.cycle_mode,
+            10 => &mut self.toggle_click_through,
+            _ => return None,
+        })
+    }
 }
 
 impl Default for HotkeySettings {
@@ -172,6 +467,8 @@ impl Default for HotkeySettings {
             volume_down: String::new(),
             lyrics_earlier: String::new(),
             lyrics_later: String::new(),
+            cycle_mode: String::new(),
+            toggle_click_through: String::new(),
         }
     }
 }
@@ -343,4 +640,35 @@ mod tests {
             .unwrap();
         assert_eq!(store.load().window, None);
     }
+
+    #[test]
+    fn modes_cycle_and_each_keeps_its_own_geometry() {
+        let mut mode = OverlayMode::default();
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            seen.push(mode);
+            mode = mode.next();
+        }
+        assert_eq!(mode, OverlayMode::default());
+        assert_eq!(seen.len(), 3);
+        assert!(OverlayMode::ALL.iter().all(|m| seen.contains(m)));
+
+        let mut settings = Settings::default();
+        let geometry = WindowGeometry { x: 1.0, y: 2.0, width: 520.0, height: 64.0 };
+        *OverlayMode::Compact.geometry(&mut settings) = Some(geometry);
+        assert_eq!(settings.compact_window, Some(geometry));
+        assert_eq!(settings.window, None);
+        let json = serde_json::to_string(&settings.appearance).unwrap();
+        assert!(json.contains("\"mode\":\"expanded\""), "{json}");
+    }
+
+
+    #[test]
+    fn snapping_defaults_on_for_older_settings_files() {
+        let settings: Settings = serde_json::from_str(r#"{"appearance":{"colours":"lyra_dark"}}"#).unwrap();
+        assert!(settings.appearance.snap_to_edges);
+        assert_eq!(settings.appearance.colours, ColourMode::LyraDark);
+        assert!(Settings::default().appearance.snap_to_edges);
+    }
+
 }

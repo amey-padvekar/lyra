@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phase 3 modes and desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+button{font:inherit;border:0;padding:0;cursor:pointer;background:transparent;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:inherit}
+.card{transition:background-color .25s ease}
+</style>
+</helmet>
+<div style="width: 1440px; height: 980px; box-sizing: border-box; padding: 40px; background: #2b2d33; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 44px; color: #c9ccd3">
+
+  <div style="display: flex; flex-direction: column; gap: 16px">
+    <div style="display: flex; align-items: baseline; gap: 14px">
+      <div style="font-size: 15px; font-weight: 650; color: #ffffff">Modes</div>
+      <div style="font-size: 12px; color: #a6a7b0">Cycle with a hotkey (<b style="color: #dcdde2">Ctrl+Shift+M</b>, configurable) or pick one in the tray. Each mode remembers its own size and position.</div>
+    </div>
+    <div style="display: flex; gap: 36px; align-items: flex-start">
+
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">Compact · one line</div>
+        <div style="width: 520px; height: 56px; box-sizing: border-box; border-radius: 16px; background: #1d3a40; border: 1px solid rgba(255,255,255,0.10); box-shadow: 0 12px 30px rgba(0,0,0,0.32); display: flex; flex-direction: column; justify-content: center; padding: 0 18px; gap: 7px">
+          <div style="font-size: 18px; font-weight: 650; color: #ffffff; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">We were running <span style="color: rgba(255,255,255,0.5)">out of daylight</span></div>
+          <div style="height: 2px; border-radius: 1px; background: rgba(255,255,255,0.14)"><div style="width: 42%; height: 2px; border-radius: 1px; background: #8fe0d4"></div></div>
+        </div>
+        <div style="width: 520px; font-size: 12px; line-height: 1.5; color: #a6a7b0">The current line only, like a subtitle. Track info and transport appear on hover, as now.</div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">Expanded · today's card</div>
+        <div style="width: 300px; height: 200px; box-sizing: border-box; border-radius: 18px; background: #1d3a40; border: 1px solid rgba(255,255,255,0.10); box-shadow: 0 12px 30px rgba(0,0,0,0.32); padding: 10px 16px 14px; display: flex; flex-direction: column">
+          <div style="height: 30px; display: flex; align-items: center; gap: 7px; font-size: 11px">
+            <div style="width: 16px; height: 16px; border-radius: 4px; background: #3f8f8a; position: relative; overflow: hidden" aria-hidden="true"><div style="position: absolute; left: 3px; top: 3px; width: 9px; height: 9px; border-radius: 5px; background: #f0d98a"></div></div>
+            <span style="font-weight: 600; color: #ffffff">Coastline</span><span style="color: rgba(255,255,255,0.7)">Sample Artist</span>
+          </div>
+          <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 7px; text-align: center">
+            <div style="font-size: 11px; color: rgba(255,255,255,0.6)">the radio was playing something old</div>
+            <div style="font-size: 17px; font-weight: 650; color: #ffffff">We were running <span style="color: rgba(255,255,255,0.5)">out of daylight</span></div>
+            <div style="font-size: 12px; color: rgba(255,255,255,0.7)">chasing headlights down the coast</div>
+          </div>
+          <div style="height: 3px; border-radius: 2px; background: rgba(255,255,255,0.16)"><div style="width: 42%; height: 3px; border-radius: 2px; background: #8fe0d4"></div></div>
+        </div>
+        <div style="width: 300px; font-size: 12px; line-height: 1.5; color: #a6a7b0">3, 5 or 7 lines, karaoke and scroll back, unchanged.</div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">Artwork · cover beside the lyrics</div>
+        <div style="width: 480px; height: 200px; box-sizing: border-box; border-radius: 18px; background: #1d3a40; border: 1px solid rgba(255,255,255,0.10); box-shadow: 0 12px 30px rgba(0,0,0,0.32); padding: 16px; display: flex; gap: 18px">
+          <div style="position: relative; overflow: hidden; width: 168px; height: 168px; flex-shrink: 0; border-radius: 12px; background: #3f8f8a" aria-hidden="true">
+            <div style="position: absolute; left: 34px; top: 38px; width: 92px; height: 92px; border-radius: 46px; background: #f0d98a"></div>
+            <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 44px; background: rgba(0,0,0,0.25)"></div>
+          </div>
+          <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column">
+            <div style="font-size: 13px; font-weight: 650; color: #ffffff">Coastline</div>
+            <div style="font-size: 11px; color: rgba(255,255,255,0.7)">Sample Artist · Music</div>
+            <div style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; gap: 7px">
+              <div style="font-size: 12px; color: rgba(255,255,255,0.6)">the radio was playing something old</div>
+              <div style="font-size: 17px; font-weight: 650; line-height: 1.25; color: #ffffff">We were running <span style="color: rgba(255,255,255,0.5)">out of daylight</span></div>
+              <div style="font-size: 12px; color: rgba(255,255,255,0.7)">chasing headlights down the coast</div>
+            </div>
+            <div style="height: 3px; border-radius: 2px; background: rgba(255,255,255,0.16)"><div style="width: 42%; height: 3px; border-radius: 2px; background: #8fe0d4"></div></div>
+          </div>
+        </div>
+        <div style="width: 480px; font-size: 12px; line-height: 1.5; color: #a6a7b0">For a second screen or while working: the cover large, the lyrics left-aligned beside it.</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 36px; align-items: flex-start">
+
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: center; gap: 10px">
+        <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">Click-through</div>
+        <button onClick="{{ toggleLock }}" aria-pressed="{{ lockedPressed }}" style="height: 32px; padding: 0 12px; border-radius: 16px; background: rgba(255,255,255,0.10); color: #dcdde2; font-size: 12px; font-weight: 600">{{ lockButton }}</button>
+      </div>
+      <div style="position: relative; width: 440px; height: 250px; border-radius: 14px; overflow: hidden; background: #34363e">
+        <div style="position: absolute; left: 20px; top: 18px; right: 20px; display: flex; flex-direction: column; gap: 9px" aria-hidden="true">
+          <div style="height: 8px; width: 70%; border-radius: 4px; background: rgba(255,255,255,0.10)"></div>
+          <div style="height: 8px; width: 85%; border-radius: 4px; background: rgba(255,255,255,0.10)"></div>
+          <div style="height: 8px; width: 60%; border-radius: 4px; background: rgba(255,255,255,0.10)"></div>
+          <div style="height: 8px; width: 78%; border-radius: 4px; background: rgba(255,255,255,0.10)"></div>
+          <div style="height: 8px; width: 66%; border-radius: 4px; background: rgba(255,255,255,0.10)"></div>
+          <div style="height: 8px; width: 74%; border-radius: 4px; background: rgba(255,255,255,0.10)"></div>
+        </div>
+        <div class="card" style="position: absolute; left: 60px; top: 74px; width: 320px; height: 130px; box-sizing: border-box; border-radius: 16px; background: {{ lockBg }}; border: 1px {{ lockBorder }} rgba(255,255,255,0.24); padding: 12px 16px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; text-align: center">
+          <div style="font-size: 11px; color: rgba(255,255,255,0.62)">the radio was playing something old</div>
+          <div style="font-size: 16px; font-weight: 650; color: #ffffff">We were running <span style="color: rgba(255,255,255,0.55)">out of daylight</span></div>
+          <div style="font-size: 11px; color: rgba(255,255,255,0.7)">chasing headlights down the coast</div>
+          <div style="position: absolute; top: -13px; right: 12px; height: 26px; padding: 0 10px; border-radius: 13px; background: #111216; border: 1px solid rgba(255,255,255,0.14); display: {{ pillShow }}; align-items: center; gap: 6px; font-size: 11px; color: #dcdde2">
+            <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="#dcdde2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="#dcdde2" stroke-width="2.4" fill="none"></path></svg>
+            Ctrl+Shift+U to unlock
+          </div>
+        </div>
+      </div>
+      <div style="width: 440px; font-size: 12px; line-height: 1.5; color: #a6a7b0">{{ lockNote }}</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: center; gap: 10px">
+        <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">New song · notification</div>
+        <button onClick="{{ nextSong }}" style="height: 32px; padding: 0 12px; border-radius: 16px; background: rgba(255,255,255,0.10); color: #dcdde2; font-size: 12px; font-weight: 600">Next song</button>
+      </div>
+      <div style="width: 380px; height: 250px; border-radius: 14px; background: #34363e; position: relative; overflow: hidden">
+        <div style="position: absolute; right: 14px; top: 14px; width: 300px; box-sizing: border-box; border-radius: 16px; background: rgba(17,18,22,0.96); border: 1px solid rgba(255,255,255,0.10); box-shadow: 0 12px 30px rgba(0,0,0,0.4); padding: 12px; display: flex; gap: 12px; align-items: center">
+          <div style="position: relative; overflow: hidden; width: 48px; height: 48px; border-radius: 10px; flex-shrink: 0; background: {{ songBg }}" aria-hidden="true"><div style="position: absolute; left: 10px; top: 10px; width: 26px; height: 26px; border-radius: 13px; background: {{ songMark }}"></div></div>
+          <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <div style="font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #a6a7b0">Now playing · Lyra</div>
+            <div style="font-size: 13px; font-weight: 650; color: #ffffff">{{ songTitle }}</div>
+            <div style="font-size: 12px; color: #a6a7b0">{{ songArtist }} · {{ songLyrics }}</div>
+          </div>
+        </div>
+      </div>
+      <div style="width: 380px; font-size: 12px; line-height: 1.5; color: #a6a7b0">A system notification on a new song (off by default), saying whether lyrics were found. A separate setting brings up a hidden card for the first few lines, then hides it again.</div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; height: 32px; display: flex; align-items: center">Snap to edges · any monitor</div>
+      <div style="position: relative; width: 420px; height: 250px; border-radius: 14px; background: #1b1c21; border: 1px solid rgba(255,255,255,0.08); overflow: hidden" role="img" aria-label="A screen with the card snapped to the bottom centre along dashed guides">
+        <div style="position: absolute; left: 0; right: 0; top: 0; height: 18px; background: rgba(255,255,255,0.06)"></div>
+        <div style="position: absolute; left: 210px; top: 18px; bottom: 0; width: 0; border-left: 1px dashed {{ accent }}"></div>
+        <div style="position: absolute; left: 0; right: 0; bottom: 28px; height: 0; border-top: 1px dashed {{ accent }}"></div>
+        <div style="position: absolute; left: 120px; bottom: 28px; width: 180px; height: 64px; box-sizing: border-box; border-radius: 12px; background: #1d3a40; border: 1px solid {{ accent }}; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 650; color: #ffffff">We were running…</div>
+        <div style="position: absolute; left: 132px; bottom: 102px; font-size: 11px; color: {{ accent }}">snaps to centre · 28 px margin</div>
+      </div>
+      <div style="width: 420px; font-size: 12px; line-height: 1.5; color: #a6a7b0">Dragging near an edge or the centre line snaps the card there. If a monitor is unplugged, the card moves to the nearest screen that's left.</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#8AB4FF","options":["#8AB4FF","#8FE0D4","#F2B05E"]},"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.songs = [
+      { title: 'Paper Lanterns', artist: 'Another Artist', bg: '#c9683f', mark: '#f3c27a', lyrics: 'synced lyrics' },
+      { title: 'Night Bus', artist: 'Third Artist', bg: '#3b3f8f', mark: '#e66fa8', lyrics: 'word-synced lyrics' },
+      { title: 'Field Recording', artist: 'Someone Else', bg: '#4b5d3a', mark: '#c8d98f', lyrics: 'no lyrics found' }
+    ];
+    this.state = { locked: true, song: 0 };
+  }
+  renderVals() {
+    const locked = this.state.locked;
+    const s = this.songs[this.state.song];
+    return {
+      accent: this.props.accent ?? '#8AB4FF',
+      lockButton: locked ? 'Unlock' : 'Lock',
+      lockedPressed: locked ? 'true' : 'false',
+      toggleLock: () => this.setState({ locked: !locked }),
+      lockBg: locked ? 'rgba(29,58,64,0.72)' : 'rgba(29,58,64,0.97)',
+      lockBorder: locked ? 'dashed' : 'solid',
+      pillShow: locked ? 'flex' : 'none',
+      lockNote: locked
+        ? 'Locked: clicks go through to the window underneath, and the card fades a little. Hovering shows only the unlock hint; the hotkey or the tray unlocks it.'
+        : 'Unlocked: the card works as today, with drag, hover controls and scroll back. Locking and unlocking always go through a hotkey or the tray, so the card can never get stuck.',
+      songTitle: s.title,
+      songArtist: s.artist,
+      songLyrics: s.lyrics,
+      songBg: s.bg,
+      songMark: s.mark,
+      nextSong: () => this.setState({ song: (this.state.song + 1) % this.songs.length })
+    };
+  }
+}
+</script>
+</body>
+</html>

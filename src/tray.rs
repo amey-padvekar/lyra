@@ -10,7 +10,7 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::MediaSource;
 use crate::playback::{OFFSET_STEP_MS, OffsetChange};
-use crate::settings::{KaraokeMode, LinesOnScreen};
+use crate::settings::{ColourMode, KaraokeMode, LinesOnScreen, MenuChoices, OverlayMode};
 
 const SHOW_HIDE_ID: &str = "lyra.show-hide";
 const MINI_PLAYER_ID: &str = "lyra.mini-player";
@@ -19,6 +19,13 @@ const LYRICS_LOAD_ID: &str = "lyra.lyrics-load";
 const LYRICS_SEARCH_ID: &str = "lyra.lyrics-search";
 /// Followed by the mode's index in `KaraokeMode::ALL`.
 const KARAOKE_PREFIX: &str = "lyra.karaoke:";
+/// Followed by the mode's index in `ColourMode::ALL`.
+const COLOURS_PREFIX: &str = "lyra.colours:";
+/// Followed by the mode's index in `OverlayMode::ALL`.
+const MODE_PREFIX: &str = "lyra.mode:";
+const SNAP_ID: &str = "lyra.snap";
+const SETTINGS_ID: &str = "lyra.settings";
+const CLICK_THROUGH_ID: &str = "lyra.click-through";
 const LYRICS_EARLIER_ID: &str = "lyra.lyrics-earlier";
 const LYRICS_LATER_ID: &str = "lyra.lyrics-later";
 const LYRICS_RESET_ID: &str = "lyra.lyrics-reset";
@@ -45,6 +52,11 @@ pub enum TrayCommand {
     LoadLyricsFile,
     SearchLyrics,
     Karaoke(KaraokeMode),
+    Colours(ColourMode),
+    Mode(OverlayMode),
+    ToggleSnapping,
+    OpenSettings,
+    ToggleClickThrough,
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -63,6 +75,12 @@ pub struct Tray {
     lines_items: Vec<CheckMenuItem>,
     /// One check item per `KaraokeMode::ALL` entry.
     karaoke_items: Vec<CheckMenuItem>,
+    /// One check item per `ColourMode::ALL` entry.
+    colour_items: Vec<CheckMenuItem>,
+    /// One check item per `OverlayMode::ALL` entry.
+    mode_items: Vec<CheckMenuItem>,
+    snap_item: CheckMenuItem,
+    click_through_item: CheckMenuItem,
     /// "Run on startup", present only where the platform supports it.
     startup_item: Option<CheckMenuItem>,
 }
@@ -74,12 +92,18 @@ impl Tray {
     ///
     /// `run_on_startup` is the current state of the "Run on startup" check, or
     /// `None` to leave the item out (platforms without it).
-    pub fn new(
-        run_on_startup: Option<bool>,
-        order: ProviderOrder,
-        lines: LinesOnScreen,
-        karaoke: KaraokeMode,
-    ) -> anyhow::Result<Self> {
+    pub fn new(run_on_startup: Option<bool>, choices: MenuChoices) -> anyhow::Result<Self> {
+        let MenuChoices {
+            provider_order: order,
+            lines_on_screen: lines,
+            karaoke,
+            colours,
+            mode,
+            snap_to_edges,
+            click_through,
+        } = choices;
+        let click_through_item =
+            CheckMenuItem::with_id(CLICK_THROUGH_ID, "Click-through (lock the card)", true, click_through, None);
         // Disabled until a platform reports more than nothing to choose from.
         let sources_menu = Submenu::new("Source", false);
         let startup_item = run_on_startup
@@ -132,12 +156,38 @@ impl Tray {
             &order_menu,
         ])?;
 
+        let colour_items: Vec<CheckMenuItem> = ColourMode::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, m)| CheckMenuItem::with_id(format!("{COLOURS_PREFIX}{i}"), m.label(), true, *m == colours, None))
+            .collect();
+        let colours_menu = Submenu::new("Colours", true);
+        for item in &colour_items {
+            colours_menu.append(item)?;
+        }
+
+        let mode_items: Vec<CheckMenuItem> = OverlayMode::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, m)| CheckMenuItem::with_id(format!("{MODE_PREFIX}{i}"), m.label(), true, *m == mode, None))
+            .collect();
+        let mode_menu = Submenu::new("Mode", true);
+        for item in &mode_items {
+            mode_menu.append(item)?;
+        }
+        let snap_item = CheckMenuItem::with_id(SNAP_ID, "Snap to edges", true, snap_to_edges, None);
+        mode_menu.append_items(&[&PredefinedMenuItem::separator(), &snap_item])?;
+
         let menu = Menu::new();
         menu.append_items(&[
             &MenuItem::with_id(SHOW_HIDE_ID, "Show / hide lyrics", true, None),
             &MenuItem::with_id(MINI_PLAYER_ID, "Mini player", true, None),
+            &mode_menu,
+            &click_through_item,
             &sources_menu,
             &lyrics_menu,
+            &colours_menu,
+            &MenuItem::with_id(SETTINGS_ID, "Settings…", true, None),
             &PredefinedMenuItem::separator(),
         ])?;
         if let Some(item) = &startup_item {
@@ -158,8 +208,36 @@ impl Tray {
             order_items,
             lines_items,
             karaoke_items,
+            colour_items,
+            mode_items,
+            snap_item,
+            click_through_item,
             startup_item,
         })
+    }
+
+    /// Sets the "Click-through" check.
+    pub fn set_click_through(&self, on: bool) {
+        self.click_through_item.set_checked(on);
+    }
+
+    /// Sets the "Snap to edges" check.
+    pub fn set_snapping(&self, on: bool) {
+        self.snap_item.set_checked(on);
+    }
+
+    /// Moves the check mark in "Mode" to `mode`.
+    pub fn set_mode(&self, mode: OverlayMode) {
+        for (item, m) in self.mode_items.iter().zip(OverlayMode::ALL) {
+            item.set_checked(m == mode);
+        }
+    }
+
+    /// Moves the check mark in "Colours" to `mode`.
+    pub fn set_colours(&self, mode: ColourMode) {
+        for (item, m) in self.colour_items.iter().zip(ColourMode::ALL) {
+            item.set_checked(m == mode);
+        }
     }
 
     /// Moves the check mark in "Karaoke" to `mode`.
@@ -263,11 +341,22 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         STARTUP_ID => Some(TrayCommand::ToggleRunOnStartup),
         LYRICS_LOAD_ID => Some(TrayCommand::LoadLyricsFile),
         LYRICS_SEARCH_ID => Some(TrayCommand::SearchLyrics),
+        SNAP_ID => Some(TrayCommand::ToggleSnapping),
+        SETTINGS_ID => Some(TrayCommand::OpenSettings),
+        CLICK_THROUGH_ID => Some(TrayCommand::ToggleClickThrough),
         LYRICS_EARLIER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Earlier)),
         LYRICS_LATER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Later)),
         LYRICS_RESET_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Reset)),
         SOURCE_AUTO_ID => Some(TrayCommand::SelectSource(None)),
         _ => {
+            if let Some(index) = id.strip_prefix(MODE_PREFIX) {
+                let mode = index.parse::<usize>().ok().and_then(|i| OverlayMode::ALL.get(i));
+                return mode.map(|m| TrayCommand::Mode(*m));
+            }
+            if let Some(index) = id.strip_prefix(COLOURS_PREFIX) {
+                let mode = index.parse::<usize>().ok().and_then(|i| ColourMode::ALL.get(i));
+                return mode.map(|m| TrayCommand::Colours(*m));
+            }
             if let Some(index) = id.strip_prefix(KARAOKE_PREFIX) {
                 let mode = index.parse::<usize>().ok().and_then(|i| KaraokeMode::ALL.get(i));
                 return mode.map(|m| TrayCommand::Karaoke(*m));
@@ -335,6 +424,11 @@ mod tests {
         assert_eq!(command_for(MINI_PLAYER_ID), Some(TrayCommand::ToggleMiniPlayer));
         assert_eq!(command_for(STARTUP_ID), Some(TrayCommand::ToggleRunOnStartup));
         assert_eq!(command_for("lyra.karaoke:2"), Some(TrayCommand::Karaoke(KaraokeMode::Off)));
+        assert_eq!(command_for("lyra.colours:1"), Some(TrayCommand::Colours(ColourMode::LyraDark)));
+        assert_eq!(command_for("lyra.mode:2"), Some(TrayCommand::Mode(OverlayMode::Artwork)));
+        assert_eq!(command_for(SNAP_ID), Some(TrayCommand::ToggleSnapping));
+        assert_eq!(command_for(SETTINGS_ID), Some(TrayCommand::OpenSettings));
+        assert_eq!(command_for(CLICK_THROUGH_ID), Some(TrayCommand::ToggleClickThrough));
         assert_eq!(
             command_for(LYRICS_RESET_ID),
             Some(TrayCommand::LyricsTiming(OffsetChange::Reset))

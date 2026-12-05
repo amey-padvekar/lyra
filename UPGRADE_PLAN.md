@@ -33,7 +33,8 @@ summarised at the end of this section.
 | Previous / current / next lines | ✅ Done, 3/5/7 | Vega redesign: three-row rotation in `overlay/presenter.rs`, plus outer lines for 5 and 7 (tray, `settings.lyrics.lines_on_screen`). Scrolling over the card lists the whole song. |
 | Logging | 🟡 Unchanged | Still `src/logging.rs`. Switching to `tracing` is an open decision (see below). |
 | Word sync (karaoke), timing offset, .lrc import, lyrics search | ✅ Done | Phase 2, below |
-| Artwork, modes, themes, notifications, history, visualizer, translation, AI, plugins | ❌ Not started | Phases 3–5 |
+| Artwork colours, modes, themes, settings window, click-through, snapping, notifications | ✅ Done | Phase 3, below |
+| History, translation, AI, plugins | ❌ Not started | Phases 4–5 |
 
 ### Outstanding
 
@@ -228,6 +229,48 @@ is configurable.
 ---
 
 ## Phase 3 — Visual and Desktop Experience
+
+**Status: ✅ done, visualizer declined** (branch `phase-3-visual`, PR #6).
+Designs: `design/redesign/P3-Artwork`, `P3-Modes`, `P3-Settings`.
+
+What was built:
+- **Album colours** (direction C): `MediaReader::artwork()` on every
+  platform (macOS `media-control get` + Spotify's URL, GSMTC thumbnail,
+  MPRIS `artUrl`); the media worker decodes once per track and
+  `artwork::palette_of` derives a contrast-checked card tint and accent.
+  Colours: album / Lyra dark / Light.
+- **Modes:** compact, expanded, artwork, each with its own geometry, and
+  animated switches (window morph + cross-fade).
+- **Desktop:** keep-on-screen on launch, mode switch and monitor changes;
+  snap to edges and the centre line; click-through with tray/hotkey unlock.
+- **Settings window** (tray > Settings…): appearance (colours, highlight,
+  size, alignment, opacity, font, blur, mode) with a live preview, lyrics,
+  behaviour, and a hotkey recorder that re-registers live.
+- **Notifications** on a new song, and optionally showing a hidden card for
+  its first seconds.
+
+Gate:
+- Every setting applies live: yes (no setting needs a restart).
+- Overlay stays on-screen across monitor changes: yes (tested by placing
+  it off-screen; unplugging wasn't possible here).
+- Idle CPU/memory at v0.4.0 levels: **partly**. Measured on macOS, release
+  builds, music playing, 30 s after a 10 s settle: v0.4.0 2.2 % / 98 MB,
+  master (end of Phase 2) 3.5 % / 109 MB, Phase 3 3.4 % / 116 MB. Phase 3
+  adds nothing measurable in CPU and ~7 MB (decoded cover, image code);
+  the rise since v0.4.0 came with Phases 1–2. A profile shows mostly idle
+  waits plus per-frame rendering of the moving progress bar. Follow-up:
+  render less often while nothing but the progress bar moves.
+
+Visualizer — **no-go for now.** System audio capture needs a different
+backend per OS (WASAPI loopback; ScreenCaptureKit or Core Audio taps with a
+"record system audio" permission on macOS, unreliable for an unbundled
+binary; a PipeWire/PulseAudio monitor on Linux), and an FFT drawn at
+30–60 fps works against the idle-CPU gate above. Revisit if Lyra ships as a
+signed app bundle and the CPU follow-up lands.
+
+Not verified by hand (no pointer or keyboard in the build session): drag
+snapping, tray menus, settings controls, hotkey recording, click-through
+passing clicks, notification banners; Windows/Linux artwork beyond CI.
 
 **Scope**
 

@@ -2,21 +2,27 @@
 // Lyrics are the hero; track info is one small line; transport appears on
 // hover. Colours live here so a later artwork tint (direction C) only has to
 // change this global.
-global Theme {
+// Exported and `in-out` so the presenters can tint it from the album cover
+// (Phase 3). Each window has its own copy of a global, so the card and the
+// mini-player are set separately; the search window keeps these defaults.
+export global Theme {
     // Ice blue, after Vega, the brightest star in the constellation Lyra.
-    out property <color> accent: #8ab4ff;
-    out property <color> accent-soft: #8ab4ff29;
+    in-out property <color> accent: #8ab4ff;
+    in-out property <color> accent-soft: #8ab4ff29;
     // Glyphs drawn on an accent fill.
-    out property <color> on-accent: #0d0f14;
-    out property <color> card: #111216f2;
-    out property <color> card-active: #111216f5;
-    out property <color> border: #ffffff14;
-    out property <color> border-active: #ffffff24;
-    out property <color> text-strong: #dcdde2;
+    in-out property <color> on-accent: #0d0f14;
+    in-out property <color> card: #111216f2;
+    in-out property <color> card-active: #111216f5;
+    // Lyrics and primary text: white on the dark card, near-black in the
+    // Light theme. Dimmer text is this with less alpha.
+    in-out property <color> ink: #ffffff;
+    in-out property <color> border: #ffffff14;
+    in-out property <color> border-active: #ffffff24;
+    in-out property <color> text-strong: #dcdde2;
     // 9c9da6 on the card is ~7:1, so it holds up for 11-12px labels.
-    out property <color> text-muted: #9c9da6;
-    out property <color> icon: #e4e5ea;
-    out property <color> track: #ffffff1f;
+    in-out property <color> text-muted: #9c9da6;
+    in-out property <color> icon: #e4e5ea;
+    in-out property <color> track: #ffffff1f;
 }
 
 // SVG path data on a 24x24 viewbox, shared by every button that draws them.
@@ -47,7 +53,7 @@ component ControlButton inherits Rectangle {
     border-radius: size / 2;
     background: primary
         ? (touch.has-hover && root.enabled ? Theme.accent.brighter(0.12) : Theme.accent)
-        : (touch.has-hover && root.enabled ? #ffffff1a : transparent);
+        : (touch.has-hover && root.enabled ? Theme.ink.with-alpha(0.1) : transparent);
     opacity: root.enabled ? 1.0 : 0.3;
     accessible-role: button;
     accessible-label: label;
@@ -88,7 +94,7 @@ component PillButton inherits Rectangle {
     border-radius: self.height / 2;
     background: primary
         ? (touch.has-hover ? Theme.accent.brighter(0.12) : Theme.accent)
-        : (touch.has-hover ? #ffffff24 : #ffffff14);
+        : (touch.has-hover ? Theme.ink.with-alpha(0.14) : Theme.ink.with-alpha(0.08));
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => {
@@ -102,7 +108,7 @@ component PillButton inherits Rectangle {
 
     label := Text {
         text: root.text;
-        color: primary ? Theme.on-accent : #ffffff;
+        color: primary ? Theme.on-accent : Theme.ink;
         font-size: 13px;
         font-weight: 600;
         horizontal-alignment: center;
@@ -210,16 +216,20 @@ component TransportControls inherits HorizontalLayout {
 // Type scale and spacing for the three-line lyric stack. Shared between
 // `LyricRow` and the sizing probes in `MainWindow`, so a probe always measures
 // at exactly the size its row settles at.
-global LyricStyle {
-    out property <length> current-size: 24px;
+// Exported and partly `in-out`: the presenter sets the sizes from the
+// "Lyrics size" setting.
+export global LyricStyle {
+    in-out property <length> current-size: 24px;
     out property <int> current-weight: 650;
     // Karaoke lines are bold: the styled-text overlay has no weight setting
     // short of markdown bold, and the row under it has to match it exactly.
     out property <int> karaoke-weight: 700;
+    // The current line in compact mode, which has room for one line only.
+    out property <length> compact-size: 18px;
     // Words not sung yet; still clears 4.5:1 on the card.
-    out property <color> unsung: #ffffff70;
-    out property <length> previous-size: 15px;
-    out property <length> next-size: 16px;
+    out property <color> unsung: Theme.ink.with-alpha(0.44);
+    in-out property <length> previous-size: 15px;
+    in-out property <length> next-size: 16px;
     // Space between neighbouring lines.
     out property <length> gap: 10px;
     // How far a row travels while fading in below or out above.
@@ -248,22 +258,29 @@ component LyricRow inherits Text {
     in property <bool> karaoke;
     // Faded out while the user scrolls back through the song.
     in property <bool> hidden;
+    // Compact mode: only the current line, on one line, smaller.
+    in property <bool> compact;
+    // Left in artwork mode, beside the cover; centred otherwise.
+    in property <TextHorizontalAlignment> align: center;
     in property <length> current-y;
     in property <length> previous-y;
     in property <length> next-y;
 
-    horizontal-alignment: center;
-    wrap: word-wrap;
+    horizontal-alignment: align;
+    wrap: compact ? no-wrap : word-wrap;
+    // Only in compact mode: combined with word-wrap, elide cuts a wrapped
+    // line short and draws stray dots between its words.
+    overflow: compact ? elide : clip;
     width: 100%;
-    font-size: role == 0 ? LyricStyle.current-size : (role == 3 || role == 4 ? LyricStyle.previous-size : LyricStyle.next-size);
+    font-size: role == 0 ? (compact ? LyricStyle.compact-size : LyricStyle.current-size) : (role == 3 || role == 4 ? LyricStyle.previous-size : LyricStyle.next-size);
     font-weight: role == 0 ? (karaoke ? LyricStyle.karaoke-weight : LyricStyle.current-weight) : 400;
     // 62% and 50% white: both still clear 4.5:1 on the card.
     // In karaoke the current line is drawn by the overlay instead, sung and
     // unsung words alike: two text items don't line up exactly in every
     // script (Devanagari shapes slightly differently in each).
-    color: role == 0 ? (karaoke ? transparent : #ffffff) : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
+    color: role == 0 ? (karaoke ? transparent : Theme.ink) : (role == 1 || role == 2 ? Theme.ink.with-alpha(0.62) : Theme.ink.with-alpha(0.5));
     y: role == 0 ? current-y : (role == 1 ? next-y : (role == 2 ? next-y + LyricStyle.drift : (role == 3 ? previous-y : previous-y - LyricStyle.drift)));
-    opacity: hidden || role == 2 || role == 4 ? 0.0 : 1.0;
+    opacity: hidden || role == 2 || role == 4 || (compact && role != 0) ? 0.0 : 1.0;
 
     animate color, font-size, y, opacity {
         duration: instant ? 0ms : 280ms;
@@ -276,9 +293,10 @@ component LyricRow inherits Text {
 component OuterLine inherits Text {
     in property <bool> shown;
     in property <color> tint;
+    in property <TextHorizontalAlignment> align: center;
     width: 100%;
     font-size: 14px;
-    horizontal-alignment: center;
+    horizontal-alignment: align;
     overflow: elide;
     color: tint;
     opacity: shown ? 1.0 : 0.0;
@@ -332,7 +350,7 @@ component SeekBar inherits Rectangle {
         width: 12px;
         height: 12px;
         border-radius: 6px;
-        background: #ffffff;
+        background: Theme.ink;
     }
 }
 
@@ -342,8 +360,41 @@ export component MainWindow inherits Window {
     preferred-width: 440px;
     preferred-height: 280px;
     min-width: 320px;
-    min-height: 200px;
+    // Low enough for compact mode's one-line strip.
+    min-height: 60px;
+
+    // 0 = compact (the current line only), 1 = expanded (the full card),
+    // 2 = artwork (the cover beside the lyrics). Rust sizes the window to
+    // match; each mode remembers its own geometry.
+    in property <int> mode: 1;
+    property <bool> compact: mode == 0;
+    property <bool> artwork-mode: mode == 2;
+    // The "Alignment" setting: 0 = left, 1 = centre, 2 = right.
+    in property <int> user-align: 1;
+    property <TextHorizontalAlignment> lyric-align: artwork-mode || user-align == 0 ? left : (user-align == 2 ? right : center);
+    // Briefly true after a mode change: the layouts fade out while Rust
+    // morphs the window, then the new one fades in.
+    property <bool> switching;
+    switch-timer := Timer {
+        interval: 200ms;
+        running: false;
+        triggered => {
+            root.switching = false;
+            self.stop();
+        }
+    }
+    changed mode => {
+        root.switching = true;
+        if (switch-timer.running) {
+            switch-timer.restart();
+        } else {
+            switch-timer.start();
+        }
+    }
     title: "Lyra";
+    // The "Font" setting's family; empty is Slint's default.
+    in property <string> font-family;
+    default-font-family: font-family;
     always-on-top: true;
     no-frame: true;
     // A frameless window has no OS-drawn edge to grab, so carve out our own
@@ -355,6 +406,9 @@ export component MainWindow inherits Window {
     background: transparent;
 
     in property <string> track-title;
+    // The album cover, shown in place of the header's dot when there is one.
+    in property <image> artwork;
+    in property <bool> has-artwork;
     in property <string> track-artist;
     // "Music", "Firefox", ... or empty when the platform doesn't say.
     in property <string> source-label;
@@ -405,6 +459,9 @@ export component MainWindow inherits Window {
     in property <bool> can-seek;
 
     callback drag-window(length, length);
+    // The pointer let go of the window after pressing on it, e.g. at the end
+    // of a drag; Rust snaps the window to a nearby edge.
+    callback drag-ended();
     callback toggle-play-pause();
     callback skip-next();
     callback skip-previous();
@@ -412,6 +469,9 @@ export component MainWindow inherits Window {
     callback show-mini-player();
     callback load-lyrics-file();
     callback search-lyrics();
+    // A mode picked on the card itself (compact's expand button), as
+    // `mode` numbers it.
+    callback switch-mode(int);
     /// Where on the track the user clicked, as a 0.0-1.0 fraction. Deliberately
     /// not a position in ms: the track duration lives on the Rust side, and
     /// this way the UI never has to hold a second copy of it.
@@ -419,7 +479,30 @@ export component MainWindow inherits Window {
 
     // Transport shows on hover, and stays while paused so resuming never
     // means hunting for the controls.
-    property <bool> controls-visible: drag-area.has-hover || (!root.is-playing && root.track-title != "");
+    property <bool> controls-visible: !root.locked && (drag-area.has-hover || (!root.is-playing && root.track-title != ""));
+    // Click-through: the window ignores the mouse (set from Rust), so the
+    // card fades a little, and says for a moment how to unlock it.
+    in property <bool> locked;
+    in property <string> unlock-hint: "unlock from the tray";
+    property <bool> lock-hint-shown;
+    lock-hint-timer := Timer {
+        interval: 3s;
+        running: false;
+        triggered => {
+            root.lock-hint-shown = false;
+            self.stop();
+        }
+    }
+    changed locked => {
+        root.lock-hint-shown = root.locked;
+        if (root.locked) {
+            if (lock-hint-timer.running) {
+                lock-hint-timer.restart();
+            } else {
+                lock-hint-timer.start();
+            }
+        }
+    }
     // Scrolling back through the whole song instead of following it.
     property <bool> browsing;
     // Height of one line in the scroll-back list.
@@ -461,6 +544,11 @@ export component MainWindow inherits Window {
             reject
         }
         mouse-cursor: default;
+        changed pressed => {
+            if (!self.pressed) {
+                root.drag-ended();
+            }
+        }
         moved => {
             if (drag-area.pressed) {
                 root.drag-window(drag-area.mouse-x - drag-area.pressed-x, drag-area.mouse-y - drag-area.pressed-y);
@@ -471,33 +559,115 @@ export component MainWindow inherits Window {
             width: 100%;
             height: 100%;
             border-radius: 20px;
+            opacity: locked ? 0.8 : 1.0;
+            animate opacity {
+                duration: 200ms;
+            }
             border-width: 1px;
             border-color: controls-visible ? Theme.border-active : Theme.border;
             background: controls-visible ? Theme.card-active : Theme.card;
 
-            animate background, border-color {
+            // Slow enough that a new song's tint fades in rather than flashing.
+            animate background {
+                duration: 500ms;
+                easing: ease-in-out;
+            }
+            animate border-color {
                 duration: 160ms;
                 easing: ease-out;
             }
 
-            VerticalLayout {
-                padding-left: 22px;
-                padding-right: 16px;
-                padding-top: 12px;
-                padding-bottom: 14px;
+            // The expanded and artwork layouts. Compact mode draws its own
+            // strip below instead, so this is hidden there.
+            Rectangle {
+            opacity: compact || switching ? 0.0 : 1.0;
+            visible: self.opacity > 0.01;
+            animate opacity {
+                duration: 140ms;
+                easing: ease-in-out;
+            }
+            HorizontalLayout {
+            padding-left: artwork-mode ? 14px : 22px;
+            padding-right: 16px;
+            padding-top: compact ? 8px : 12px;
+            padding-bottom: compact ? 8px : 14px;
+            animate padding-left {
+                duration: 260ms;
+                easing: ease-out;
+            }
 
+            // Artwork mode: the cover. A fixed size rather than one taken
+            // from the window's height, which would feed back into the
+            // layout that sets that height.
+            // Always there, 0 wide outside artwork mode, so switching to it
+            // slides the cover in. The gap after it is part of its width.
+            Rectangle {
+                width: artwork-mode ? 186px : 0px;
+                // Grows with the window during the morph, so it never forces
+                // the window taller than the morph has reached.
+                min-height: artwork-mode ? 168px : 0px;
+                clip: true;
+                animate width, min-height {
+                    duration: 260ms;
+                    easing: ease-out;
+                }
+                Rectangle {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    width: 168px;
+                    height: 168px;
+                    border-radius: 12px;
+                    clip: true;
+                    background: Theme.accent-soft;
+                    if has-artwork: Image {
+                        width: 100%;
+                        height: 100%;
+                        source: artwork;
+                        image-fit: cover;
+                        accessible-role: none;
+                    }
+                    if !has-artwork: Text {
+                        text: "♪";
+                        color: Theme.accent;
+                        font-size: 40px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            VerticalLayout {
                 // Track info: one quiet line, so the lyrics get the space.
+                // Compact mode drops it; hovering there shows the row below.
                 HorizontalLayout {
-                    height: 30px;
+                    height: compact ? 0px : 30px;
+                    animate height {
+                        duration: 260ms;
+                        easing: ease-out;
+                    }
                     spacing: 8px;
 
                     VerticalLayout {
                         alignment: center;
-                        Rectangle {
+                        // Artwork mode shows the cover large, so neither.
+                        if !has-artwork && !artwork-mode: Rectangle {
                             width: 6px;
                             height: 6px;
                             border-radius: 3px;
                             background: Theme.accent;
+                        }
+                        if has-artwork && !artwork-mode: Rectangle {
+                            width: 22px;
+                            height: 22px;
+                            border-radius: 6px;
+                            clip: true;
+                            Image {
+                                width: 100%;
+                                height: 100%;
+                                source: artwork;
+                                image-fit: cover;
+                                accessible-role: none;
+                            }
                         }
                     }
                     Text {
@@ -547,7 +717,11 @@ export component MainWindow inherits Window {
                     clip: true;
                     // Sole stretchy row, so growing the window gives the
                     // lyrics extra height instead of padding the gaps.
-                    min-height: 72px;
+                    min-height: compact ? 24px : 72px;
+                    animate min-height {
+                        duration: 260ms;
+                        easing: ease-out;
+                    }
                     vertical-stretch: 1;
 
                     // Invisible rulers, not visible rows: each holds the line
@@ -561,9 +735,9 @@ export component MainWindow inherits Window {
                     // `width: 100%` resolves against.
                     current-probe := Text {
                         text: current-text;
-                        font-size: LyricStyle.current-size;
+                        font-size: compact ? LyricStyle.compact-size : LyricStyle.current-size;
                         font-weight: karaoke ? LyricStyle.karaoke-weight : LyricStyle.current-weight;
-                        wrap: word-wrap;
+                        wrap: compact ? no-wrap : word-wrap;
                         width: 100%;
                         y: 0;
                         opacity: 0;
@@ -628,6 +802,8 @@ export component MainWindow inherits Window {
                         instant: line-0-instant;
                         karaoke: root.karaoke;
                         hidden: root.browsing;
+                        compact: root.compact;
+                        align: root.lyric-align;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
@@ -638,6 +814,8 @@ export component MainWindow inherits Window {
                         instant: line-1-instant;
                         karaoke: root.karaoke;
                         hidden: root.browsing;
+                        compact: root.compact;
+                        align: root.lyric-align;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
@@ -648,6 +826,8 @@ export component MainWindow inherits Window {
                         instant: line-2-instant;
                         karaoke: root.karaoke;
                         hidden: root.browsing;
+                        compact: root.compact;
+                        align: root.lyric-align;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
@@ -661,39 +841,47 @@ export component MainWindow inherits Window {
                         x: 0;
                         width: parent.width;
                         y: line-0-role == 0 ? row-0.y : (line-1-role == 0 ? row-1.y : row-2.y);
+                        // Explicit: StyledText's own height is one line's, and
+                        // it squeezes a longer line into that (cut off, with
+                        // stray dots) instead of wrapping into more.
+                        height: line-0-role == 0 ? row-0.height : (line-1-role == 0 ? row-1.height : row-2.height);
                         text: karaoke-text;
                         default-font-size: line-0-role == 0 ? row-0.font-size : (line-1-role == 0 ? row-1.font-size : row-2.font-size);
                         // Not `transparent`: Slint skips drawing a text item
                         // whose own colour is fully transparent, spans and
                         // all. Every word sets its colour anyway.
                         default-color: #ffffff01;
-                        horizontal-alignment: center;
+                        horizontal-alignment: root.lyric-align;
                     }
 
                     // 5- and 7-line layouts: further lines hang off previous
                     // and next.
                     previous-2 := OuterLine {
                         text: previous-2-text;
-                        shown: extra-lines >= 1 && !browsing;
-                        tint: #ffffff5c;
+                        shown: extra-lines >= 1 && !browsing && !compact;
+                        align: root.lyric-align;
+                        tint: Theme.ink.with-alpha(0.36);
                         y: lyrics.previous-y - LyricStyle.gap - self.height;
                     }
                     OuterLine {
                         text: previous-3-text;
-                        shown: extra-lines >= 2 && !browsing;
-                        tint: #ffffff38;
+                        shown: extra-lines >= 2 && !browsing && !compact;
+                        align: root.lyric-align;
+                        tint: Theme.ink.with-alpha(0.22);
                         y: previous-2.y - LyricStyle.gap - self.height;
                     }
                     next-2 := OuterLine {
                         text: next-2-text;
-                        shown: extra-lines >= 1 && !browsing;
-                        tint: #ffffff66;
+                        shown: extra-lines >= 1 && !browsing && !compact;
+                        align: root.lyric-align;
+                        tint: Theme.ink.with-alpha(0.4);
                         y: lyrics.next-y + next-probe.height + LyricStyle.gap;
                     }
                     OuterLine {
                         text: next-3-text;
-                        shown: extra-lines >= 2 && !browsing;
-                        tint: #ffffff3d;
+                        shown: extra-lines >= 2 && !browsing && !compact;
+                        align: root.lyric-align;
+                        tint: Theme.ink.with-alpha(0.24);
                         y: next-2.y + next-2.height + LyricStyle.gap;
                     }
 
@@ -721,7 +909,7 @@ export component MainWindow inherits Window {
                             text: line;
                             font-size: 15px;
                             font-weight: i == current-index ? 650 : 400;
-                            color: i == current-index ? #ffffff : #ffffff9e;
+                            color: i == current-index ? Theme.ink : Theme.ink.with-alpha(0.62);
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             overflow: elide;
@@ -751,9 +939,9 @@ export component MainWindow inherits Window {
                 // Grows open on hover. Clipped and faded rather than removed,
                 // so the lyrics above ease up instead of jumping.
                 Rectangle {
-                    height: controls-visible ? 44px : 0px;
+                    height: controls-visible && !compact ? 44px : 0px;
                     clip: true;
-                    opacity: controls-visible ? 1.0 : 0.0;
+                    opacity: controls-visible && !compact ? 1.0 : 0.0;
                     animate height, opacity {
                         duration: 160ms;
                         easing: ease-out;
@@ -795,6 +983,206 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+            }
+            }
+
+            // Compact mode: one line of lyrics, and on hover (or while
+            // paused) the track and transport in its place. A 2 px progress
+            // line runs along the bottom either way.
+            Rectangle {
+                width: 100%;
+                height: 100%;
+                opacity: compact && !switching ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate opacity {
+                    duration: 140ms;
+                    easing: ease-in-out;
+                }
+
+                // At rest: the current line.
+                Rectangle {
+                    x: 18px;
+                    width: parent.width - 36px;
+                    y: 0;
+                    height: parent.height - 6px;
+                    opacity: controls-visible ? 0.0 : 1.0;
+                    animate opacity {
+                        duration: 160ms;
+                        easing: ease-out;
+                    }
+                    if !karaoke || lyrics-notice != "": Text {
+                        width: 100%;
+                        height: 100%;
+                        text: lyrics-notice != "" ? lyrics-notice : (current-text != "" ? current-text : "♪");
+                        color: lyrics-notice != "" || current-text == "" ? Theme.text-muted : Theme.ink;
+                        font-size: lyrics-notice != "" ? 13px : LyricStyle.compact-size;
+                        font-weight: lyrics-notice != "" ? 500 : 650;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if karaoke && lyrics-notice == "": StyledText {
+                        width: 100%;
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        text: karaoke-text;
+                        default-font-size: LyricStyle.compact-size;
+                        default-color: #ffffff01;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                // On hover: cover, track, transport, expand and close.
+                HorizontalLayout {
+                    y: 0;
+                    height: parent.height - 4px;
+                    padding-left: 10px;
+                    padding-right: 8px;
+                    spacing: 10px;
+                    opacity: controls-visible ? 1.0 : 0.0;
+                    visible: self.opacity > 0.01;
+                    animate opacity {
+                        duration: 160ms;
+                        easing: ease-out;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 38px;
+                            height: 38px;
+                            border-radius: 8px;
+                            clip: true;
+                            background: Theme.accent-soft;
+                            if has-artwork: Image {
+                                width: 100%;
+                                height: 100%;
+                                source: artwork;
+                                image-fit: cover;
+                                accessible-role: none;
+                            }
+                            if !has-artwork: Text {
+                                text: "♪";
+                                color: Theme.accent;
+                                font-size: 16px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: status != "" ? status : track-title;
+                            color: status != "" ? Theme.accent : Theme.ink;
+                            font-size: 13px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: status != "" ? "for this song" : track-artist;
+                            color: Theme.text-muted;
+                            font-size: 11px;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TransportControls {
+                            button-size: 28px;
+                            primary-size: 34px;
+                            can-previous: root.can-previous;
+                            can-play-pause: root.can-play-pause;
+                            can-next: root.can-next;
+                            is-playing: root.is-playing;
+                            skip-previous => {
+                                root.skip-previous();
+                            }
+                            toggle-play-pause => {
+                                root.toggle-play-pause();
+                            }
+                            skip-next => {
+                                root.skip-next();
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            glyph: Glyph.expand;
+                            label: "Show the full card";
+                            clicked => {
+                                root.switch-mode(1);
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            glyph: Glyph.close;
+                            glyph-size: 11px;
+                            label: "Hide overlay";
+                            clicked => {
+                                root.hide-overlay();
+                            }
+                        }
+                    }
+                }
+
+                // Progress: a hairline at rest, thicker and clickable on hover.
+                compact-progress := Rectangle {
+                    x: 18px;
+                    width: parent.width - 36px;
+                    height: controls-visible ? 3px : 2px;
+                    y: parent.height - self.height - 5px;
+                    border-radius: self.height / 2;
+                    background: Theme.track;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * progress;
+                        height: parent.height;
+                        border-radius: parent.border-radius;
+                        background: Theme.accent;
+                    }
+                }
+                TouchArea {
+                    x: compact-progress.x;
+                    width: compact-progress.width;
+                    y: parent.height - 12px;
+                    height: 12px;
+                    enabled: controls-visible && can-seek;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.seek(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                    }
+                }
+            }
+        }
+
+        // Shown for a few seconds after locking.
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: hint-text.preferred-width + 28px;
+            height: 30px;
+            border-radius: 15px;
+            background: #111216f2;
+            border-width: 1px;
+            border-color: Theme.ink.with-alpha(0.14);
+            opacity: lock-hint-shown ? 1.0 : 0.0;
+            animate opacity {
+                duration: 200ms;
+            }
+            hint-text := Text {
+                text: "Click-through on · " + unlock-hint;
+                color: #dcdde2;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
         }
     }
 }
@@ -811,6 +1199,9 @@ export component MiniPlayer inherits Window {
     min-width: 300px;
     min-height: 76px;
     title: "Lyra";
+    // The "Font" setting's family; empty is Slint's default.
+    in property <string> font-family;
+    default-font-family: font-family;
     always-on-top: true;
     no-frame: true;
     resize-border-width: 6px;
@@ -821,6 +1212,9 @@ export component MiniPlayer inherits Window {
     // First character of the title for the artwork tile (Slint has no
     // substring, so Rust supplies it); "♪" when nothing is playing.
     in property <string> track-initial: "♪";
+    // The album cover, shown in place of the letter when there is one.
+    in property <image> artwork;
+    in property <bool> has-artwork;
     // "Spotify", "Google Chrome", ... or empty when the platform doesn't say.
     in property <string> source-label;
     in property <string> current-line;
@@ -839,6 +1233,9 @@ export component MiniPlayer inherits Window {
     in property <string> volume-label;
 
     callback drag-window(length, length);
+    // The pointer let go of the window after pressing on it, e.g. at the end
+    // of a drag; Rust snaps the window to a nearby edge.
+    callback drag-ended();
     callback toggle-play-pause();
     callback skip-next();
     callback skip-previous();
@@ -868,6 +1265,11 @@ export component MiniPlayer inherits Window {
     // stays true over the buttons.
     drag-area := TouchArea {
         mouse-cursor: default;
+        changed pressed => {
+            if (!self.pressed) {
+                root.drag-ended();
+            }
+        }
         moved => {
             if (drag-area.pressed) {
                 root.drag-window(drag-area.mouse-x - drag-area.pressed-x, drag-area.mouse-y - drag-area.pressed-y);
@@ -908,7 +1310,11 @@ export component MiniPlayer inherits Window {
             background: hovered ? Theme.card-active : Theme.card;
             clip: true;
 
-            animate background, border-color {
+            animate background {
+                duration: 500ms;
+                easing: ease-in-out;
+            }
+            animate border-color {
                 duration: 160ms;
                 easing: ease-out;
             }
@@ -918,15 +1324,23 @@ export component MiniPlayer inherits Window {
                 padding-right: 10px;
                 spacing: 12px;
 
-                // Artwork placeholder until Phase 3 brings real artwork.
+                // The cover, or the title's first letter when there is none.
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
                         width: 48px;
                         height: 48px;
                         border-radius: 10px;
+                        clip: true;
                         background: Theme.accent-soft;
-                        Text {
+                        if has-artwork: Image {
+                            width: 100%;
+                            height: 100%;
+                            source: artwork;
+                            image-fit: cover;
+                            accessible-role: none;
+                        }
+                        if !has-artwork: Text {
                             text: track-initial;
                             color: Theme.accent;
                             font-size: 20px;
@@ -963,7 +1377,7 @@ export component MiniPlayer inherits Window {
                     // way to the volume level for a moment after a scroll.
                     Text {
                         text: volume-shown ? "Volume  " + volume-label : status != "" ? status : (current-line == "" ? "♪" : current-line);
-                        color: volume-shown || status != "" ? Theme.accent : (current-line == "" ? Theme.text-muted : #ffffff);
+                        color: volume-shown || status != "" ? Theme.accent : (current-line == "" ? Theme.text-muted : Theme.ink);
                         font-size: 14px;
                         font-weight: 600;
                         overflow: elide;
@@ -1073,7 +1487,7 @@ export component MiniPlayer inherits Window {
                 Rectangle {
                     y: parent.height - self.height;
                     height: hovered && can-seek ? 4px : 2px;
-                    background: #ffffff1a;
+                    background: Theme.ink.with-alpha(0.1);
                     animate height {
                         duration: 160ms;
                         easing: ease-out;
@@ -1371,6 +1785,681 @@ export component LyricsSearch inherits Window {
                     if (root.selected >= 0) {
                         root.use-selected();
                     }
+                }
+            }
+        }
+    }
+}
+
+// A row of mutually exclusive choices, as in the settings window.
+component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> selected;
+    in property <string> label;
+    callback picked(int);
+
+    height: 36px;
+    border-radius: 12px;
+    background: #ffffff0f;
+    accessible-role: tab-list;
+    accessible-label: label;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        alignment: start;
+        for option[i] in options: Rectangle {
+            border-radius: 9px;
+            background: i == selected ? #ffffff24 : (touch.has-hover ? #ffffff0a : transparent);
+            min-width: text.preferred-width + 26px;
+            accessible-role: tab;
+            accessible-label: option;
+            accessible-item-selected: i == selected;
+            accessible-action-default => {
+                root.picked(i);
+            }
+            text := Text {
+                text: option;
+                color: i == selected ? #ffffff : Theme.text-muted;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.picked(i);
+                }
+            }
+        }
+    }
+}
+
+// An on/off switch with its label and a line of explanation.
+component SettingSwitch inherits Rectangle {
+    in property <bool> on;
+    in property <string> label;
+    in property <string> hint;
+    callback toggled(bool);
+
+    min-height: 56px;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-description: hint;
+    accessible-checked: on;
+    accessible-action-default => {
+        root.toggled(!on);
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: label;
+                color: #ffffff;
+                font-size: 13px;
+                font-weight: 600;
+            }
+            Text {
+                text: hint;
+                color: Theme.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 38px;
+                height: 22px;
+                border-radius: 11px;
+                background: on ? Theme.accent : #ffffff2e;
+                animate background {
+                    duration: 160ms;
+                }
+                Rectangle {
+                    x: on ? parent.width - self.width - 3px : 3px;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: #ffffff;
+                    animate x {
+                        duration: 160ms;
+                        easing: ease-out;
+                    }
+                }
+            }
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled(!on);
+        }
+    }
+}
+
+// A labelled setting: a caption above its control.
+component SettingGroup inherits VerticalLayout {
+    in property <string> label;
+    spacing: 8px;
+    Text {
+        text: label;
+        color: Theme.text-muted;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    @children
+}
+
+export struct HotkeyRow {
+    label: string,
+    keys: string,
+    // Set but not registered: taken by another app, say.
+    problem: bool,
+}
+
+// Every setting in one place, applied as soon as it changes (no Save).
+// Opened from the tray. The preview on the right is a small copy of the card
+// in its current colours and type settings.
+export component SettingsWindow inherits Window {
+    preferred-width: 900px;
+    preferred-height: 600px;
+    min-width: 760px;
+    min-height: 520px;
+    title: "Lyra settings";
+    background: #111216;
+    default-font-size: 13px;
+
+    // Each choice as its index in the matching Rust `ALL` list.
+    in-out property <int> colours;
+    in-out property <int> highlight;
+    in-out property <int> lyrics-size: 1;
+    in-out property <int> alignment: 1;
+    in-out property <int> card-opacity: 2;
+    in-out property <int> mode: 1;
+    in-out property <int> lines;
+    in-out property <int> karaoke;
+    in-out property <int> sources;
+    in-out property <bool> snap: true;
+    in-out property <bool> click-through;
+    in-out property <int> font;
+    in property <bool> has-blur;
+    in-out property <bool> blur;
+    in-out property <bool> notify-on-new-song;
+    in-out property <bool> show-on-new-song;
+    in property <bool> has-startup;
+    in-out property <bool> startup;
+    in property <[HotkeyRow]> hotkeys;
+    // Which hotkey row is waiting for keys (-1 = none), and a line about the
+    // last attempt ("That key can't be a shortcut…").
+    in-out property <int> recording: -1;
+    in-out property <string> hotkey-message;
+
+    // The preview's text: the song playing, or a sample.
+    in property <string> preview-title: "Coastline";
+    in property <string> preview-artist: "Sample Artist";
+    in property <string> preview-previous: "the radio was playing something old";
+    in property <string> preview-current: "We were running out of daylight";
+    in property <string> preview-next: "chasing headlights down the coast";
+
+    // `key` names the setting ("colours", "highlight", ...), `value` is the
+    // new index (or 0/1 for switches).
+    callback changed(string, int);
+    // A key press while a hotkey row records: row, Slint key text, and the
+    // control / alt / shift / meta modifiers.
+    callback key-recorded(int, string, bool, bool, bool, bool);
+    // Backspace or Delete while recording: unbind that row.
+    callback hotkey-cleared(int);
+
+    property <int> section: 0;
+    property <[string]> sections: ["Appearance", "Lyrics", "Behaviour", "Hotkeys"];
+
+    // Takes the keys while a hotkey row is recording.
+    key-catcher := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if (root.recording < 0) {
+                return reject;
+            }
+            if (event.text == Key.Escape) {
+                root.recording = -1;
+                root.hotkey-message = "";
+                return accept;
+            }
+            if (event.text == Key.Backspace || event.text == Key.Delete) {
+                root.hotkey-cleared(root.recording);
+                root.recording = -1;
+                return accept;
+            }
+            // A modifier on its own: wait for the key it goes with.
+            if (event.text == Key.Shift || event.text == Key.ShiftR || event.text == Key.Control || event.text == Key.ControlR || event.text == Key.Alt || event.text == Key.AltGr || event.text == Key.Meta || event.text == Key.MetaR) {
+                return accept;
+            }
+            root.key-recorded(root.recording, event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
+            root.recording = -1;
+            accept
+        }
+    }
+    property <TextHorizontalAlignment> preview-align: alignment == 0 ? left : (alignment == 2 ? right : center);
+    property <length> preview-current-size: lyrics-size == 0 ? 17px : (lyrics-size == 2 ? 23px : 20px);
+    property <length> preview-side-size: lyrics-size == 0 ? 11px : (lyrics-size == 2 ? 14px : 12px);
+
+    HorizontalLayout {
+        // Sections.
+        Rectangle {
+            width: 200px;
+            VerticalLayout {
+                padding: 18px;
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: "Settings";
+                    color: #ffffff;
+                    font-size: 15px;
+                    font-weight: 650;
+                    height: 36px;
+                    x: 10px;
+                }
+                for name[i] in sections: Rectangle {
+                    height: 40px;
+                    border-radius: 10px;
+                    background: i == section ? #ffffff1a : (nav-touch.has-hover ? #ffffff0a : transparent);
+                    accessible-role: tab;
+                    accessible-label: name;
+                    accessible-item-selected: i == section;
+                    accessible-action-default => {
+                        root.section = i;
+                    }
+                    Text {
+                        x: 12px;
+                        text: name;
+                        color: i == section ? #ffffff : Theme.text-muted;
+                        font-size: 13px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                    nav-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.section = i;
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: #ffffff0f;
+        }
+
+        // The chosen section.
+        Rectangle {
+            horizontal-stretch: 1;
+            if section == 0: VerticalLayout {
+                padding: 24px;
+                spacing: 20px;
+                alignment: start;
+                SettingGroup {
+                    label: "Colours";
+                    Segmented {
+                        label: "Colours";
+                        options: ["Album colours", "Lyra dark", "Light"];
+                        selected: colours;
+                        picked(i) => {
+                            root.colours = i;
+                            root.changed("colours", i);
+                        }
+                    }
+                }
+                SettingGroup {
+                    label: "Highlight colour";
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        for swatch[i] in [#8fe0d4, #8ab4ff, #f2b05e, #6fd3b8, #ff8f70]: Rectangle {
+                            width: 32px;
+                            height: 32px;
+                            border-radius: 16px;
+                            background: i == 0 ? @linear-gradient(135deg, #8fe0d4 0%, #f3b27a 50%, #d6a6ff 100%) : swatch;
+                            border-width: 2px;
+                            border-color: i == highlight ? #ffffff : transparent;
+                            accessible-role: button;
+                            accessible-label: ["From the album", "Ice blue", "Amber", "Mint", "Coral"][i];
+                            accessible-checked: i == highlight;
+                            accessible-action-default => {
+                                root.highlight = i;
+                                root.changed("highlight", i);
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.highlight = i;
+                                    root.changed("highlight", i);
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 24px;
+                    alignment: start;
+                    SettingGroup {
+                        label: "Lyrics size";
+                        Segmented {
+                            label: "Lyrics size";
+                            options: ["S", "M", "L"];
+                            selected: lyrics-size;
+                            picked(i) => {
+                                root.lyrics-size = i;
+                                root.changed("size", i);
+                            }
+                        }
+                    }
+                    SettingGroup {
+                        label: "Alignment";
+                        Segmented {
+                            label: "Alignment";
+                            options: ["Left", "Centre", "Right"];
+                            selected: alignment;
+                            picked(i) => {
+                                root.alignment = i;
+                                root.changed("align", i);
+                            }
+                        }
+                    }
+                }
+                SettingGroup {
+                    label: colours == 2 ? "Card opacity (the Light card is always solid)" : "Card opacity";
+                    Segmented {
+                        label: "Card opacity";
+                        options: ["70%", "85%", "95%", "100%"];
+                        selected: card-opacity;
+                        picked(i) => {
+                            root.card-opacity = i;
+                            root.changed("opacity", i);
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 24px;
+                    alignment: start;
+                    SettingGroup {
+                        label: "Font";
+                        Segmented {
+                            label: "Font";
+                            options: ["System", "Serif", "Monospace"];
+                            selected: font;
+                            picked(i) => {
+                                root.font = i;
+                                root.changed("font", i);
+                            }
+                        }
+                    }
+                    if has-blur: SettingGroup {
+                        label: "Background";
+                        Segmented {
+                            label: "Background";
+                            options: ["Clear", "Blurred"];
+                            selected: blur ? 1 : 0;
+                            picked(i) => {
+                                root.blur = i == 1;
+                                root.changed("blur", i);
+                            }
+                        }
+                    }
+                }
+                SettingGroup {
+                    label: "Mode";
+                    Segmented {
+                        label: "Mode";
+                        options: ["Compact", "Expanded", "Artwork"];
+                        selected: mode;
+                        picked(i) => {
+                            root.mode = i;
+                            root.changed("mode", i);
+                        }
+                    }
+                }
+            }
+
+            if section == 1: VerticalLayout {
+                padding: 24px;
+                spacing: 20px;
+                alignment: start;
+                SettingGroup {
+                    label: "Lines on screen";
+                    Segmented {
+                        label: "Lines on screen";
+                        options: ["3 lines", "5 lines", "7 lines"];
+                        selected: lines;
+                        picked(i) => {
+                            root.lines = i;
+                            root.changed("lines", i);
+                        }
+                    }
+                }
+                SettingGroup {
+                    label: "Karaoke";
+                    Segmented {
+                        label: "Karaoke";
+                        options: ["Every song", "Word-timed songs only", "Off"];
+                        selected: karaoke;
+                        picked(i) => {
+                            root.karaoke = i;
+                            root.changed("karaoke", i);
+                        }
+                    }
+                }
+                SettingGroup {
+                    label: "Lyrics sources";
+                    Segmented {
+                        label: "Lyrics sources";
+                        options: ["LRCLIB first", "lyrics.ovh first", "LRCLIB only"];
+                        selected: sources;
+                        picked(i) => {
+                            root.sources = i;
+                            root.changed("sources", i);
+                        }
+                    }
+                }
+                Text {
+                    text: "Timing (earlier / later) and loading or searching lyrics are in the tray's Lyrics menu, as they apply to the song playing.";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+
+            if section == 2: VerticalLayout {
+                padding: 24px;
+                spacing: 4px;
+                alignment: start;
+                SettingSwitch {
+                    label: "Snap to edges";
+                    hint: "Drop the card near a screen edge or the centre line and it snaps there.";
+                    on: snap;
+                    toggled(on) => {
+                        root.snap = on;
+                        root.changed("snap", on ? 1 : 0);
+                    }
+                }
+                SettingSwitch {
+                    label: "Notify on a new song";
+                    hint: "A system notification with the song, and whether Lyra found its lyrics.";
+                    on: notify-on-new-song;
+                    toggled(on) => {
+                        root.notify-on-new-song = on;
+                        root.changed("notify", on ? 1 : 0);
+                    }
+                }
+                SettingSwitch {
+                    label: "Show the card on a new song";
+                    hint: "A hidden card comes up for the song's first few seconds, then hides again.";
+                    on: show-on-new-song;
+                    toggled(on) => {
+                        root.show-on-new-song = on;
+                        root.changed("autoshow", on ? 1 : 0);
+                    }
+                }
+                SettingSwitch {
+                    label: "Click-through";
+                    hint: "Clicks pass through the card to the window behind it. Unlock from the tray, or with its hotkey.";
+                    on: click-through;
+                    toggled(on) => {
+                        root.click-through = on;
+                        root.changed("clickthrough", on ? 1 : 0);
+                    }
+                }
+                if has-startup: SettingSwitch {
+                    label: "Run on startup";
+                    hint: "Start Lyra when you log in.";
+                    on: startup;
+                    toggled(on) => {
+                        root.startup = on;
+                        root.changed("startup", on ? 1 : 0);
+                    }
+                }
+                Text {
+                    text: "The card always moves back on screen if a monitor is unplugged.";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+
+            if section == 3: VerticalLayout {
+                padding: 24px;
+                spacing: 0px;
+                alignment: start;
+                for row[i] in hotkeys: HorizontalLayout {
+                    height: 44px;
+                    Text {
+                        text: row.label;
+                        color: Theme.text-strong;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if row.problem: Text {
+                        text: "Not available ";
+                        color: #ff8f70;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 30px;
+                            width: max(90px, keys-text.preferred-width + 20px);
+                            border-radius: 8px;
+                            background: i == recording ? Theme.accent.with-alpha(0.25) : (keys-touch.has-hover ? #ffffff24 : #ffffff14);
+                            border-width: i == recording ? 1px : 0px;
+                            border-color: Theme.accent;
+                            accessible-role: button;
+                            accessible-label: "Change the shortcut for " + row.label + ", now " + (row.keys == "" ? "not set" : row.keys);
+                            accessible-action-default => {
+                                root.recording = i;
+                                root.hotkey-message = "";
+                                key-catcher.focus();
+                            }
+                            keys-text := Text {
+                                text: i == recording ? "Press keys…" : (row.keys == "" ? "Not set" : row.keys);
+                                color: i == recording ? #ffffff : (row.keys == "" ? Theme.text-muted : (row.problem ? #ff8f70 : #ffffff));
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                            }
+                            keys-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.recording = i;
+                                    root.hotkey-message = "";
+                                    key-catcher.focus();
+                                }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: hotkey-message != "" ? hotkey-message : "Click a shortcut, then press the new keys. Esc cancels; Backspace removes it.";
+                    color: hotkey-message != "" ? #ff8f70 : Theme.text-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Live preview.
+        Rectangle {
+            width: 320px;
+            background: #1a1b20;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                alignment: start;
+                Text {
+                    text: "LIVE PREVIEW";
+                    color: Theme.text-strong;
+                    font-size: 11px;
+                    font-weight: 600;
+                }
+                Rectangle {
+                    height: 220px;
+                    border-radius: 18px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.card;
+                    animate background {
+                        duration: 300ms;
+                    }
+                    VerticalLayout {
+                        padding: 14px;
+                        padding-top: 10px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            height: 26px;
+                            spacing: 7px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: Theme.accent;
+                                }
+                            }
+                            Text {
+                                text: preview-title;
+                                color: Theme.text-strong;
+                                font-size: 11px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: preview-artist;
+                                color: Theme.text-muted;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                        VerticalLayout {
+                            vertical-stretch: 1;
+                            alignment: center;
+                            spacing: 6px;
+                            Text {
+                                text: preview-previous;
+                                color: Theme.ink.with-alpha(0.5);
+                                font-size: preview-side-size;
+                                horizontal-alignment: preview-align;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: preview-current;
+                                color: Theme.ink;
+                                font-size: preview-current-size;
+                                font-weight: 650;
+                                horizontal-alignment: preview-align;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: preview-next;
+                                color: Theme.ink.with-alpha(0.62);
+                                font-size: preview-side-size;
+                                horizontal-alignment: preview-align;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Rectangle {
+                            height: 3px;
+                            border-radius: 2px;
+                            background: Theme.track;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * 0.42;
+                                height: parent.height;
+                                border-radius: parent.border-radius;
+                                background: Theme.accent;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: "Changes apply to the card at once; there is no Save button.";
+                    color: Theme.text-strong;
+                    font-size: 12px;
+                    wrap: word-wrap;
                 }
             }
         }

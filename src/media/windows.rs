@@ -47,6 +47,32 @@ impl GsmtcReader {
 }
 
 impl MediaReader for GsmtcReader {
+    /// The session's thumbnail stream, read whole.
+    fn artwork(&mut self) -> anyhow::Result<Option<Vec<u8>>> {
+        use windows::Storage::Streams::DataReader;
+        use windows::core::Interface;
+
+        let manager = wait(SessionManager::RequestAsync()?)?;
+        let Some(session) = self.session(&manager) else {
+            return Ok(None);
+        };
+        let props = wait(session.TryGetMediaPropertiesAsync()?)?;
+        let Ok(thumbnail) = props.Thumbnail() else {
+            return Ok(None);
+        };
+        let stream = wait(thumbnail.OpenReadAsync()?)?;
+        let size = stream.Size()?;
+        if size == 0 || size > crate::media::MAX_ARTWORK_BYTES {
+            return Ok(None);
+        }
+        let reader = DataReader::CreateDataReader(&stream)?;
+        let load: IAsyncOperation<u32> = reader.LoadAsync(size as u32)?.cast()?;
+        let loaded = wait(load)? as usize;
+        let mut bytes = vec![0u8; loaded];
+        reader.ReadBytes(&mut bytes)?;
+        Ok(Some(bytes))
+    }
+
     fn poll(&mut self) -> anyhow::Result<Option<NowPlaying>> {
         let manager = wait(SessionManager::RequestAsync()?)?;
 

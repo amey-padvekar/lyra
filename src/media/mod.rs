@@ -51,6 +51,30 @@ pub trait MediaReader: Send {
     /// whatever the platform considers current. A preferred source that isn't
     /// running falls back to the current session rather than showing nothing.
     fn set_preferred_source(&mut self, _id: Option<String>) {}
+
+    /// The cover of the track the last `poll` showed, as encoded image bytes
+    /// (JPEG or PNG). Called once per new track, not every poll, since it can
+    /// mean a process spawn or a download. `None` when there is none.
+    fn artwork(&mut self) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+}
+
+/// Covers larger than this are ignored rather than downloaded or decoded.
+pub const MAX_ARTWORK_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Downloads a cover from an `http(s)` URL, as players that only name a URL
+/// require (Spotify on macOS, many MPRIS players).
+#[allow(dead_code)] // Not every platform has a player that needs it.
+pub(crate) fn download_artwork(url: &str) -> anyhow::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Ok(None);
+    }
+    let response = ureq::get(url).timeout(std::time::Duration::from_secs(5)).call()?;
+    let mut bytes = Vec::new();
+    response.into_reader().take(MAX_ARTWORK_BYTES).read_to_end(&mut bytes)?;
+    Ok(Some(bytes))
 }
 
 #[cfg(target_os = "linux")]

@@ -3,16 +3,17 @@
 //! from the tray or a hotkey; remembers its own position separately from the
 //! lyrics card.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use slint::ComponentHandle;
 
 use super::presenter::format_mmss;
-use super::{MiniPlayer, geometry, screen};
+use super::{MiniPlayer, geometry, screen, theme};
 use crate::hotkey::VOLUME_STEP;
 use crate::media::MediaCommand;
 use crate::playback::PlaybackState;
-use crate::settings::{SettingsStore, WindowGeometry};
+use crate::settings::{AppearanceSettings, ColourMode, SettingsStore, WindowGeometry};
 
 /// First-run geometry (logical px), matching `preferred-width`/`-height` in
 /// `main.slint`. `ensure_on_screen` corrects the position if it's off-screen.
@@ -25,7 +26,9 @@ const DEFAULT_GEOMETRY: WindowGeometry = WindowGeometry {
 
 pub struct MiniPlayerWindow {
     window: MiniPlayer,
-    _geometry_watcher: slint::Timer,
+    _geometry_watcher: geometry::GeometryWatch,
+    snapping: Rc<Cell<bool>>,
+    _screen_watcher: slint::Timer,
 }
 
 impl MiniPlayerWindow {
@@ -58,10 +61,27 @@ impl MiniPlayerWindow {
             &mut s.mini_player_window
         });
 
+        let morph_timer = Rc::new(slint::Timer::default());
+        let snapping = Rc::new(Cell::new(true));
+        {
+            let weak = window.as_weak();
+            let timer = morph_timer.clone();
+            let snapping = snapping.clone();
+            window.on_drag_ended(move || geometry::snap_after_drag(&weak, snapping.get(), &timer));
+        }
+        let screen_watcher = geometry::watch_screens(window.as_weak(), morph_timer);
+
         Ok(Self {
             window,
             _geometry_watcher: watcher,
+            snapping,
+            _screen_watcher: screen_watcher,
         })
+    }
+
+    /// The switch for snapping to screen edges, to flip from the frame loop.
+    pub fn snapping(&self) -> Rc<Cell<bool>> {
+        self.snapping.clone()
     }
 
     pub fn as_weak(&self) -> slint::Weak<MiniPlayer> {
@@ -128,11 +148,23 @@ pub fn is_visible(weak: &slint::Weak<MiniPlayer>) -> bool {
 pub struct MiniPlayerPresenter {
     weak: slint::Weak<MiniPlayer>,
     shown: Option<PlaybackState>,
+    look: AppearanceSettings,
 }
 
 impl MiniPlayerPresenter {
     pub fn new(weak: slint::Weak<MiniPlayer>) -> Self {
-        Self { weak, shown: None }
+        Self {
+            weak,
+            shown: None,
+            look: AppearanceSettings::default(),
+        }
+    }
+
+    /// Colours, highlight and opacity; applied on the next frame.
+    pub fn set_look(&mut self, look: &AppearanceSettings) {
+        self.look = look.clone();
+        // Forget what was drawn so the next frame rewrites everything.
+        self.shown = None;
     }
 
     pub fn render(&mut self, state: &PlaybackState) {
@@ -154,6 +186,13 @@ impl MiniPlayerPresenter {
         }
         if first || shown.artist != state.artist {
             ui.set_track_artist(state.artist.as_str().into());
+        }
+        if first || shown.artwork != state.artwork {
+            let artwork = state.artwork.as_deref();
+            ui.set_has_artwork(artwork.is_some());
+            ui.set_artwork(theme::image_of(artwork));
+            theme::apply(&ui, theme::palette_for(artwork, &self.look), self.look.card_opacity, self.look.colours == ColourMode::Light);
+            ui.set_font_family(self.look.font.family().into());
         }
         if first || shown.source != state.source {
             ui.set_source_label(state.source.as_deref().unwrap_or_default().into());

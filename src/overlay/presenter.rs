@@ -5,10 +5,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::MainWindow;
+use super::{LyricStyle, MainWindow, theme};
 use crate::playback::PlaybackState;
+use crate::settings::{AppearanceSettings, ColourMode, LyricAlign};
 
 /// `LyricRow` role values, kept in sync with the `role` contract documented
 /// on `LyricRow` in `main.slint`.
@@ -32,6 +33,9 @@ pub struct OverlayPresenter {
     notice: &'static str,
     /// Whether the scroll-back list holds the song (not while a notice shows).
     shown_listable: bool,
+    look: AppearanceSettings,
+    /// Set when `look` changes, so the theme is rewritten on the next frame.
+    look_changed: bool,
     /// What the card currently shows; starts equal to the Slint defaults so
     /// only real changes get written.
     shown: PlaybackState,
@@ -56,6 +60,8 @@ impl OverlayPresenter {
             weak,
             notice: "",
             shown_listable: true,
+            look: AppearanceSettings::default(),
+            look_changed: false,
             shown: PlaybackState::default(),
             last_line: None,
             last_next_line: None,
@@ -74,10 +80,40 @@ impl OverlayPresenter {
         }
     }
 
+    /// Colours, highlight, opacity, lyric size and alignment; applied on
+    /// the next frame.
+    pub fn set_look(&mut self, look: &AppearanceSettings) {
+        self.look = look.clone();
+        self.look_changed = true;
+    }
+
     pub fn render(&mut self, state: &PlaybackState) {
         let Some(ui) = self.weak.upgrade() else {
             return;
         };
+
+        // Read before the theme step clears it: karaoke's colours follow it.
+        let restyled = self.look_changed;
+        if self.look_changed || self.shown.artwork != state.artwork {
+            let artwork = state.artwork.as_deref();
+            ui.set_has_artwork(artwork.is_some());
+            ui.set_artwork(theme::image_of(artwork));
+            theme::apply(&ui, theme::palette_for(artwork, &self.look), self.look.card_opacity, self.look.colours == ColourMode::Light);
+        }
+        if self.look_changed {
+            let (current, previous, next) = self.look.lyrics_size.sizes();
+            let style = ui.global::<LyricStyle>();
+            style.set_current_size(current);
+            style.set_previous_size(previous);
+            style.set_next_size(next);
+            ui.set_font_family(self.look.font.family().into());
+            ui.set_user_align(match self.look.alignment {
+                LyricAlign::Left => 0,
+                LyricAlign::Centre => 1,
+                LyricAlign::Right => 2,
+            });
+            self.look_changed = false;
+        }
 
         if self.shown.title != state.title {
             ui.set_track_title(state.title.as_str().into());
@@ -144,10 +180,11 @@ impl OverlayPresenter {
             ui.set_next_3_text(if state.line_index.is_some() { at(3) } else { first_lines(state, 2) });
         }
 
-        if self.shown.words != state.words || self.shown.sung_words != state.sung_words {
+        if restyled || self.shown.words != state.words || self.shown.sung_words != state.sung_words {
             ui.set_karaoke(!state.words.is_empty());
             if !state.words.is_empty() {
-                match slint::StyledText::from_markdown(&karaoke_markup(&state.words, state.sung_words)) {
+                let colours = theme::karaoke_colours(self.look.colours == ColourMode::Light);
+                match slint::StyledText::from_markdown(&karaoke_markup(&state.words, state.sung_words, colours)) {
                     Ok(text) => ui.set_karaoke_text(text),
                     Err(e) => {
                         crate::log!("karaoke markup rejected, showing the plain line: {e}");
@@ -309,11 +346,11 @@ fn first_lines(state: &PlaybackState, index: usize) -> SharedString {
 /// The karaoke overlay for the current line: sung words white, the rest
 /// transparent so the dimmed row underneath shows through. Bold, to match the
 /// row's karaoke weight.
-fn karaoke_markup(words: &[String], sung: usize) -> String {
+fn karaoke_markup(words: &[String], sung: usize, (sung_colour, unsung_colour): (&str, &str)) -> String {
     let mut markup = String::from("**");
     for (i, word) in words.iter().enumerate() {
         // Unsung matches `LyricStyle.unsung` in main.slint.
-        let color = if i < sung { "#ffffff" } else { "#ffffff70" };
+        let color = if i < sung { sung_colour } else { unsung_colour };
         markup.push_str(&format!("<font color=\"{color}\">{}</font>", escape_markdown(word)));
     }
     markup.push_str("**");
@@ -356,7 +393,7 @@ mod tests {
             .map(|w| w.to_string())
             .collect();
         for sung in 0..=words.len() {
-            let markup = karaoke_markup(&words, sung);
+            let markup = karaoke_markup(&words, sung, ("#ffffff", "#ffffff70"));
             assert!(slint::StyledText::from_markdown(&markup).is_ok(), "{markup}");
         }
         assert_eq!(escape_markdown("a*b"), "a\\*b");

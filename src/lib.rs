@@ -1,10 +1,12 @@
 pub mod app;
+pub mod artwork;
 pub mod cache;
 pub mod domain;
 pub mod hotkey;
 pub mod logging;
 pub mod lyrics;
 pub mod media;
+pub mod notify;
 pub mod overlay;
 pub mod playback;
 pub mod settings;
