@@ -13,13 +13,16 @@ export global Theme {
     in-out property <color> on-accent: #0d0f14;
     in-out property <color> card: #111216f2;
     in-out property <color> card-active: #111216f5;
-    out property <color> border: #ffffff14;
-    out property <color> border-active: #ffffff24;
-    out property <color> text-strong: #dcdde2;
+    // Lyrics and primary text: white on the dark card, near-black in the
+    // Light theme. Dimmer text is this with less alpha.
+    in-out property <color> ink: #ffffff;
+    in-out property <color> border: #ffffff14;
+    in-out property <color> border-active: #ffffff24;
+    in-out property <color> text-strong: #dcdde2;
     // 9c9da6 on the card is ~7:1, so it holds up for 11-12px labels.
-    out property <color> text-muted: #9c9da6;
-    out property <color> icon: #e4e5ea;
-    out property <color> track: #ffffff1f;
+    in-out property <color> text-muted: #9c9da6;
+    in-out property <color> icon: #e4e5ea;
+    in-out property <color> track: #ffffff1f;
 }
 
 // SVG path data on a 24x24 viewbox, shared by every button that draws them.
@@ -50,7 +53,7 @@ component ControlButton inherits Rectangle {
     border-radius: size / 2;
     background: primary
         ? (touch.has-hover && root.enabled ? Theme.accent.brighter(0.12) : Theme.accent)
-        : (touch.has-hover && root.enabled ? #ffffff1a : transparent);
+        : (touch.has-hover && root.enabled ? Theme.ink.with-alpha(0.1) : transparent);
     opacity: root.enabled ? 1.0 : 0.3;
     accessible-role: button;
     accessible-label: label;
@@ -91,7 +94,7 @@ component PillButton inherits Rectangle {
     border-radius: self.height / 2;
     background: primary
         ? (touch.has-hover ? Theme.accent.brighter(0.12) : Theme.accent)
-        : (touch.has-hover ? #ffffff24 : #ffffff14);
+        : (touch.has-hover ? Theme.ink.with-alpha(0.14) : Theme.ink.with-alpha(0.08));
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => {
@@ -105,7 +108,7 @@ component PillButton inherits Rectangle {
 
     label := Text {
         text: root.text;
-        color: primary ? Theme.on-accent : #ffffff;
+        color: primary ? Theme.on-accent : Theme.ink;
         font-size: 13px;
         font-weight: 600;
         horizontal-alignment: center;
@@ -224,7 +227,7 @@ export global LyricStyle {
     // The current line in compact mode, which has room for one line only.
     out property <length> compact-size: 18px;
     // Words not sung yet; still clears 4.5:1 on the card.
-    out property <color> unsung: #ffffff70;
+    out property <color> unsung: Theme.ink.with-alpha(0.44);
     in-out property <length> previous-size: 15px;
     in-out property <length> next-size: 16px;
     // Space between neighbouring lines.
@@ -275,7 +278,7 @@ component LyricRow inherits Text {
     // In karaoke the current line is drawn by the overlay instead, sung and
     // unsung words alike: two text items don't line up exactly in every
     // script (Devanagari shapes slightly differently in each).
-    color: role == 0 ? (karaoke ? transparent : #ffffff) : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
+    color: role == 0 ? (karaoke ? transparent : Theme.ink) : (role == 1 || role == 2 ? Theme.ink.with-alpha(0.62) : Theme.ink.with-alpha(0.5));
     y: role == 0 ? current-y : (role == 1 ? next-y : (role == 2 ? next-y + LyricStyle.drift : (role == 3 ? previous-y : previous-y - LyricStyle.drift)));
     opacity: hidden || role == 2 || role == 4 || (compact && role != 0) ? 0.0 : 1.0;
 
@@ -347,7 +350,7 @@ component SeekBar inherits Rectangle {
         width: 12px;
         height: 12px;
         border-radius: 6px;
-        background: #ffffff;
+        background: Theme.ink;
     }
 }
 
@@ -854,28 +857,28 @@ export component MainWindow inherits Window {
                         text: previous-2-text;
                         shown: extra-lines >= 1 && !browsing && !compact;
                         align: root.lyric-align;
-                        tint: #ffffff5c;
+                        tint: Theme.ink.with-alpha(0.36);
                         y: lyrics.previous-y - LyricStyle.gap - self.height;
                     }
                     OuterLine {
                         text: previous-3-text;
                         shown: extra-lines >= 2 && !browsing && !compact;
                         align: root.lyric-align;
-                        tint: #ffffff38;
+                        tint: Theme.ink.with-alpha(0.22);
                         y: previous-2.y - LyricStyle.gap - self.height;
                     }
                     next-2 := OuterLine {
                         text: next-2-text;
                         shown: extra-lines >= 1 && !browsing && !compact;
                         align: root.lyric-align;
-                        tint: #ffffff66;
+                        tint: Theme.ink.with-alpha(0.4);
                         y: lyrics.next-y + next-probe.height + LyricStyle.gap;
                     }
                     OuterLine {
                         text: next-3-text;
                         shown: extra-lines >= 2 && !browsing && !compact;
                         align: root.lyric-align;
-                        tint: #ffffff3d;
+                        tint: Theme.ink.with-alpha(0.24);
                         y: next-2.y + next-2.height + LyricStyle.gap;
                     }
 
@@ -903,7 +906,7 @@ export component MainWindow inherits Window {
                             text: line;
                             font-size: 15px;
                             font-weight: i == current-index ? 650 : 400;
-                            color: i == current-index ? #ffffff : #ffffff9e;
+                            color: i == current-index ? Theme.ink : Theme.ink.with-alpha(0.62);
                             horizontal-alignment: center;
                             vertical-alignment: center;
                             overflow: elide;
@@ -1008,7 +1011,7 @@ export component MainWindow inherits Window {
                         width: 100%;
                         height: 100%;
                         text: lyrics-notice != "" ? lyrics-notice : (current-text != "" ? current-text : "♪");
-                        color: lyrics-notice != "" || current-text == "" ? Theme.text-muted : #ffffff;
+                        color: lyrics-notice != "" || current-text == "" ? Theme.text-muted : Theme.ink;
                         font-size: lyrics-notice != "" ? 13px : LyricStyle.compact-size;
                         font-weight: lyrics-notice != "" ? 500 : 650;
                         horizontal-alignment: center;
@@ -1070,7 +1073,7 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                         Text {
                             text: status != "" ? status : track-title;
-                            color: status != "" ? Theme.accent : #ffffff;
+                            color: status != "" ? Theme.accent : Theme.ink;
                             font-size: 13px;
                             font-weight: 600;
                             overflow: elide;
@@ -1164,7 +1167,7 @@ export component MainWindow inherits Window {
             border-radius: 15px;
             background: #111216f2;
             border-width: 1px;
-            border-color: #ffffff24;
+            border-color: Theme.ink.with-alpha(0.14);
             opacity: lock-hint-shown ? 1.0 : 0.0;
             animate opacity {
                 duration: 200ms;
@@ -1368,7 +1371,7 @@ export component MiniPlayer inherits Window {
                     // way to the volume level for a moment after a scroll.
                     Text {
                         text: volume-shown ? "Volume  " + volume-label : status != "" ? status : (current-line == "" ? "♪" : current-line);
-                        color: volume-shown || status != "" ? Theme.accent : (current-line == "" ? Theme.text-muted : #ffffff);
+                        color: volume-shown || status != "" ? Theme.accent : (current-line == "" ? Theme.text-muted : Theme.ink);
                         font-size: 14px;
                         font-weight: 600;
                         overflow: elide;
@@ -1478,7 +1481,7 @@ export component MiniPlayer inherits Window {
                 Rectangle {
                     y: parent.height - self.height;
                     height: hovered && can-seek ? 4px : 2px;
-                    background: #ffffff1a;
+                    background: Theme.ink.with-alpha(0.1);
                     animate height {
                         duration: 160ms;
                         easing: ease-out;
@@ -2060,7 +2063,7 @@ export component SettingsWindow inherits Window {
                     label: "Colours";
                     Segmented {
                         label: "Colours";
-                        options: ["Album colours", "Lyra dark"];
+                        options: ["Album colours", "Lyra dark", "Light"];
                         selected: colours;
                         picked(i) => {
                             root.colours = i;
@@ -2126,7 +2129,7 @@ export component SettingsWindow inherits Window {
                     }
                 }
                 SettingGroup {
-                    label: "Card opacity";
+                    label: colours == 2 ? "Card opacity (the Light card is always solid)" : "Card opacity";
                     Segmented {
                         label: "Card opacity";
                         options: ["70%", "85%", "95%", "100%"];
@@ -2380,14 +2383,14 @@ export component SettingsWindow inherits Window {
                             spacing: 6px;
                             Text {
                                 text: preview-previous;
-                                color: #ffffff80;
+                                color: Theme.ink.with-alpha(0.5);
                                 font-size: preview-side-size;
                                 horizontal-alignment: preview-align;
                                 wrap: word-wrap;
                             }
                             Text {
                                 text: preview-current;
-                                color: #ffffff;
+                                color: Theme.ink;
                                 font-size: preview-current-size;
                                 font-weight: 650;
                                 horizontal-alignment: preview-align;
@@ -2395,7 +2398,7 @@ export component SettingsWindow inherits Window {
                             }
                             Text {
                                 text: preview-next;
-                                color: #ffffff9e;
+                                color: Theme.ink.with-alpha(0.62);
                                 font-size: preview-side-size;
                                 horizontal-alignment: preview-align;
                                 wrap: word-wrap;

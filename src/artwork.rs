@@ -123,6 +123,22 @@ pub fn palette_of(image: &RgbaImage) -> Palette {
     }
 }
 
+/// The Light theme's card.
+pub const LIGHT_CARD: [u8; 3] = [0xf4, 0xf5, 0xf8];
+
+/// `accent` darkened to read on the Light theme's pale card (at least
+/// 4.5:1), keeping its hue.
+pub fn darkened_for_light(accent: [u8; 3]) -> [u8; 3] {
+    let (h, s, l) = rgb_to_hsl(accent);
+    let mut l = l.min(0.45);
+    let mut rgb = hsl_to_rgb(h, s.min(0.85), l);
+    while contrast(rgb, LIGHT_CARD) < 4.5 && l > 0.05 {
+        l -= 0.03;
+        rgb = hsl_to_rgb(h, s.min(0.85), l);
+    }
+    rgb
+}
+
 /// WCAG contrast ratio between two colours, 1.0–21.0.
 pub fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
@@ -212,6 +228,16 @@ mod tests {
             assert!(contrast(WHITE, palette.card) >= 7.0, "hue {hue}: {palette:?}");
             assert!(contrast(palette.accent, palette.card) >= 4.5, "hue {hue}: {palette:?}");
         }
+    }
+
+    #[test]
+    fn light_accents_read_on_the_pale_card() {
+        for hue in (0..360).step_by(20) {
+            let accent = hsl_to_rgb(f64::from(hue), 0.7, 0.74);
+            let dark = darkened_for_light(accent);
+            assert!(contrast(dark, LIGHT_CARD) >= 4.5, "hue {hue}: {dark:?}");
+        }
+        assert!(contrast(darkened_for_light(DEFAULT_ACCENT), LIGHT_CARD) >= 4.5);
     }
 
     #[test]

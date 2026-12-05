@@ -138,6 +138,34 @@ pub struct AppearanceSettings {
     pub alignment: LyricAlign,
     /// The card's opacity in percent, 50–100.
     pub card_opacity: u8,
+    /// The lyrics' typeface.
+    pub font: FontChoice,
+    /// Blur what's behind the card, where the OS can (macOS, KDE).
+    pub blur: bool,
+}
+
+/// Typeface for the card and mini-player: a generic family, so it resolves
+/// on every OS without listing installed fonts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FontChoice {
+    #[default]
+    System,
+    Serif,
+    Monospace,
+}
+
+impl FontChoice {
+    pub const ALL: [FontChoice; 3] = [FontChoice::System, FontChoice::Serif, FontChoice::Monospace];
+
+    /// The family name to give Slint; empty means its default.
+    pub fn family(self) -> &'static str {
+        match self {
+            FontChoice::System => "",
+            FontChoice::Serif => "serif",
+            FontChoice::Monospace => "monospace",
+        }
+    }
 }
 
 /// The highlight colour: the cover's, or a fixed one.
@@ -231,6 +259,8 @@ impl Default for AppearanceSettings {
             lyrics_size: LyricsSize::default(),
             alignment: LyricAlign::default(),
             card_opacity: 95,
+            font: FontChoice::default(),
+            blur: false,
         }
     }
 }
@@ -296,15 +326,18 @@ pub enum ColourMode {
     AlbumColours,
     /// Always Lyra's own dark card and ice-blue accent.
     LyraDark,
+    /// A pale card with dark lyrics, for bright desktops.
+    Light,
 }
 
 impl ColourMode {
-    pub const ALL: [ColourMode; 2] = [ColourMode::AlbumColours, ColourMode::LyraDark];
+    pub const ALL: [ColourMode; 3] = [ColourMode::AlbumColours, ColourMode::LyraDark, ColourMode::Light];
 
     pub fn label(self) -> &'static str {
         match self {
             ColourMode::AlbumColours => "Album colours",
             ColourMode::LyraDark => "Lyra dark",
+            ColourMode::Light => "Light",
         }
     }
 }

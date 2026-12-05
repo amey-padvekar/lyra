@@ -174,7 +174,7 @@ impl SettingsWindowHandle {
             w.set_preview_next(SharedString::from(state.next_line.as_str()));
         }
         let artwork: Option<&Artwork> = state.artwork.as_deref();
-        theme::apply(w, theme::palette_for(artwork, look), look.card_opacity);
+        theme::apply(w, theme::palette_for(artwork, look), look.card_opacity, look.colours == ColourMode::Light);
     }
 }
 
