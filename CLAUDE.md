@@ -71,8 +71,10 @@ there and copy them again).
   instead of the raw text.
 - Colours live in the `Theme` global in `ui/main.slint`; the accent is ice blue
   (#8AB4FF), not a player's brand colour.
-- Direction C ("Sleeve", tint from the album art) is the plan for Phase 3
-  artwork: change `Theme` from the cover's colours and keep A's layout.
+- Direction C ("Sleeve") is built: the `Theme` global (exported, set from
+  Rust per window by `overlay/theme.rs`) takes its card tint and accent from
+  the cover, keeping A's layout. Text colours go through `Theme.ink` so the
+  Light theme works; don't hard-code `#ffffff` in the card or mini-player.
   Direction B was not chosen.
 
 ## Architecture
@@ -120,6 +122,18 @@ overlay seek / transport callbacks ▶ ┘     │
   the current session. Volume commands only work where the platform supports
   them: MPRIS yes, GSMTC no, macOS only for Music, Spotify and TV (through
   AppleScript's `sound volume`; `media-control` has no volume).
+- **`src/artwork.rs`** — decodes a cover (≤256 px) and derives its
+  `Palette` off the UI thread; the media worker calls `MediaReader::artwork`
+  once per new track and sends an `ArtworkUpdate`.
+- **Overlay modes** (`settings.appearance.mode`): compact / expanded /
+  artwork, one `MainWindow` with `mode`; each has its own geometry slot.
+  `overlay/geometry.rs` morphs the window between them and snaps after a
+  drag; `overlay/screen.rs` keeps windows on screen (monitors from winit via
+  Slint's `unstable-winit-030`). Click-through and blur also go through the
+  winit window and need it realised, so they're applied from the frame loop.
+- **`overlay/settings_window.rs`** — the settings window; it holds no state:
+  the frame loop `sync`s current values in and its `SettingChange`s become
+  the same requests the tray makes. `notify.rs` sends new-song notifications.
 - **`src/lyrics/`** — `fetcher.rs` (`LyricsProvider` trait: LRCLIB, lyrics.ovh,
   in the order `settings.lyrics.provider_order` picks; `search_all` feeds the
   "Find lyrics" window), hand-rolled `parser.rs` (LRC, including enhanced-LRC
