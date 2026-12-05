@@ -21,6 +21,12 @@ pub use mini::{
     set_visible as set_mini_player_visible,
 };
 pub use presenter::OverlayPresenter;
+pub use screen::BLUR_SUPPORTED;
+
+/// Turns background blur on or off for any of our windows.
+pub fn set_window_blur(window: &slint::Window, on: bool) {
+    screen::set_blur(window, on);
+}
 pub use search::LyricsSearchWindow;
 pub use settings_window::{SettingChange, SettingsView, SettingsWindowHandle};
 

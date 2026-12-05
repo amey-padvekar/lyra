@@ -24,7 +24,7 @@ use crate::overlay::{
     LyricsSearchWindow, MiniPlayerPresenter, MiniPlayerWindow, OverlayPresenter, OverlayWindow, SettingChange,
     SettingsView, SettingsWindowHandle,
     grow_overlay_height,
-    mini_player_is_visible, set_mini_player_visible,
+    mini_player_is_visible, set_mini_player_visible, set_window_blur,
 };
 use crate::playback::{PlaybackController, TrackId};
 use crate::lyrics::fetcher::ProviderOrder;
@@ -331,6 +331,15 @@ pub fn run() {
                     look.alignment = align;
                     look_changed = true;
                 }
+                SettingChange::Font(font) => {
+                    look.font = font;
+                    look_changed = true;
+                }
+                SettingChange::Blur(on) => {
+                    look.blur = on;
+                    look_changed = true;
+                    click_through_applied = false;
+                }
                 SettingChange::CardOpacity(percent) => {
                     look.card_opacity = percent;
                     look_changed = true;
@@ -355,6 +364,8 @@ pub fn run() {
                     s.appearance.lyrics_size = saved.lyrics_size;
                     s.appearance.alignment = saved.alignment;
                     s.appearance.card_opacity = saved.card_opacity;
+                    s.appearance.font = saved.font;
+                    s.appearance.blur = saved.blur;
                 })
             {
                 crate::log!("could not save appearance settings: {e}");
@@ -398,6 +409,10 @@ pub fn run() {
         if requests.toggle_mini_player {
             let visible = mini_player_is_visible(&mini_weak);
             set_mini_player_visible(&mini_weak, !visible);
+            // Its native window may only exist now.
+            if let Some(mini) = mini_weak.upgrade() {
+                set_window_blur(mini.window(), look.blur);
+            }
         }
         for command in requests.media_commands {
             crate::log!("hotkey: {command:?}");
@@ -566,8 +581,14 @@ pub fn run() {
                 crate::log!("could not save the click-through setting: {e}");
             }
         }
+        // Window-level effects: need the native window, so they're (re)applied
+        // from here rather than at startup.
         if !click_through_applied {
             mode_overlay.set_click_through(click_through, &unlock_hint(&hotkey_settings));
+            set_window_blur(ui.window(), look.blur);
+            if let Some(mini) = mini_weak.upgrade() {
+                set_window_blur(mini.window(), look.blur);
+            }
             click_through_applied = true;
         }
 

@@ -106,6 +106,7 @@ impl OverlayPresenter {
             style.set_current_size(current);
             style.set_previous_size(previous);
             style.set_next_size(next);
+            ui.set_font_family(self.look.font.family().into());
             ui.set_user_align(match self.look.alignment {
                 LyricAlign::Left => 0,
                 LyricAlign::Centre => 1,

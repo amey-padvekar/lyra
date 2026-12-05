@@ -192,6 +192,7 @@ impl MiniPlayerPresenter {
             ui.set_has_artwork(artwork.is_some());
             ui.set_artwork(theme::image_of(artwork));
             theme::apply(&ui, theme::palette_for(artwork, &self.look), self.look.card_opacity, self.look.colours == ColourMode::Light);
+            ui.set_font_family(self.look.font.family().into());
         }
         if first || shown.source != state.source {
             ui.set_source_label(state.source.as_deref().unwrap_or_default().into());

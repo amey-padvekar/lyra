@@ -133,6 +133,18 @@ impl RightEdge for WindowGeometry {
     }
 }
 
+/// Whether this platform can blur what's behind a window (macOS, and
+/// Wayland compositors with KDE's blur protocol).
+pub const BLUR_SUPPORTED: bool = cfg!(any(target_os = "macos", target_os = "linux"));
+
+/// Blurs (or stops blurring) what shows through the window's transparent
+/// parts. Does nothing before the window exists or where unsupported.
+pub fn set_blur(window: &slint::Window, on: bool) {
+    if BLUR_SUPPORTED {
+        window.with_winit_window(|winit| winit.set_blur(on));
+    }
+}
+
 /// Moves a window that is wholly or partly off-screen back on. On macOS
 /// this also applies the window level and Spaces setup to it.
 pub fn ensure_on_screen(window: &slint::Window) {

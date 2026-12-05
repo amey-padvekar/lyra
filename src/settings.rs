@@ -144,8 +144,8 @@ pub struct AppearanceSettings {
     pub blur: bool,
 }
 
-/// Typeface for the card and mini-player: a generic family, so it resolves
-/// on every OS without listing installed fonts.
+/// Typeface for the card and mini-player: a few families every OS ships,
+/// rather than a list of installed fonts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FontChoice {
@@ -158,12 +158,16 @@ pub enum FontChoice {
 impl FontChoice {
     pub const ALL: [FontChoice; 3] = [FontChoice::System, FontChoice::Serif, FontChoice::Monospace];
 
-    /// The family name to give Slint; empty means its default.
+    /// The family name to give Slint; empty means its default. Concrete
+    /// names per OS: Slint doesn't resolve generic ones like "serif".
     pub fn family(self) -> &'static str {
         match self {
             FontChoice::System => "",
-            FontChoice::Serif => "serif",
-            FontChoice::Monospace => "monospace",
+            FontChoice::Serif if cfg!(target_os = "linux") => "DejaVu Serif",
+            FontChoice::Serif => "Georgia",
+            FontChoice::Monospace if cfg!(target_os = "macos") => "Menlo",
+            FontChoice::Monospace if cfg!(target_os = "windows") => "Consolas",
+            FontChoice::Monospace => "DejaVu Sans Mono",
         }
     }
 }

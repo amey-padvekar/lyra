@@ -392,6 +392,9 @@ export component MainWindow inherits Window {
         }
     }
     title: "Lyra";
+    // The "Font" setting's family; empty is Slint's default.
+    in property <string> font-family;
+    default-font-family: font-family;
     always-on-top: true;
     no-frame: true;
     // A frameless window has no OS-drawn edge to grab, so carve out our own
@@ -1196,6 +1199,9 @@ export component MiniPlayer inherits Window {
     min-width: 300px;
     min-height: 76px;
     title: "Lyra";
+    // The "Font" setting's family; empty is Slint's default.
+    in property <string> font-family;
+    default-font-family: font-family;
     always-on-top: true;
     no-frame: true;
     resize-border-width: 6px;
@@ -1941,6 +1947,9 @@ export component SettingsWindow inherits Window {
     in-out property <int> sources;
     in-out property <bool> snap: true;
     in-out property <bool> click-through;
+    in-out property <int> font;
+    in property <bool> has-blur;
+    in-out property <bool> blur;
     in-out property <bool> notify-on-new-song;
     in-out property <bool> show-on-new-song;
     in property <bool> has-startup;
@@ -2137,6 +2146,34 @@ export component SettingsWindow inherits Window {
                         picked(i) => {
                             root.card-opacity = i;
                             root.changed("opacity", i);
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 24px;
+                    alignment: start;
+                    SettingGroup {
+                        label: "Font";
+                        Segmented {
+                            label: "Font";
+                            options: ["System", "Serif", "Monospace"];
+                            selected: font;
+                            picked(i) => {
+                                root.font = i;
+                                root.changed("font", i);
+                            }
+                        }
+                    }
+                    if has-blur: SettingGroup {
+                        label: "Background";
+                        Segmented {
+                            label: "Background";
+                            options: ["Clear", "Blurred"];
+                            selected: blur ? 1 : 0;
+                            picked(i) => {
+                                root.blur = i == 1;
+                                root.changed("blur", i);
+                            }
                         }
                     }
                 }

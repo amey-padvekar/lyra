@@ -15,7 +15,7 @@ use crate::hotkey::{KeyPress, accelerator};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::playback::PlaybackState;
 use crate::settings::{
-    AppearanceSettings, BehaviourSettings, CARD_OPACITIES, ColourMode, DEFAULT_TOGGLE_HOTKEY, Highlight, HotkeySettings, KaraokeMode, LinesOnScreen, LyricAlign,
+    AppearanceSettings, BehaviourSettings, CARD_OPACITIES, ColourMode, DEFAULT_TOGGLE_HOTKEY, FontChoice, Highlight, HotkeySettings, KaraokeMode, LinesOnScreen, LyricAlign,
     LyricsSize, OverlayMode,
 };
 
@@ -39,6 +39,8 @@ pub enum SettingChange {
     Sources(ProviderOrder),
     Snap(bool),
     ClickThrough(bool),
+    Font(FontChoice),
+    Blur(bool),
     NotifyOnNewSong(bool),
     ShowOnNewSong(bool),
     RunOnStartup(bool),
@@ -144,6 +146,9 @@ impl SettingsWindowHandle {
         w.set_sources(index_of(&ProviderOrder::ALL, view.sources));
         w.set_snap(look.snap_to_edges);
         w.set_click_through(look.click_through);
+        w.set_font(index_of(&FontChoice::ALL, look.font));
+        w.set_has_blur(super::BLUR_SUPPORTED);
+        w.set_blur(look.blur);
         w.set_notify_on_new_song(view.behaviour.notify_on_new_song);
         w.set_show_on_new_song(view.behaviour.show_on_new_song);
         w.set_has_startup(view.run_on_startup.is_some());
@@ -227,6 +232,8 @@ fn decode(key: &str, value: i32) -> Option<SettingChange> {
         "sources" => SettingChange::Sources(pick(&ProviderOrder::ALL, value)?),
         "snap" => SettingChange::Snap(value != 0),
         "clickthrough" => SettingChange::ClickThrough(value != 0),
+        "font" => SettingChange::Font(pick(&FontChoice::ALL, value)?),
+        "blur" => SettingChange::Blur(value != 0),
         "notify" => SettingChange::NotifyOnNewSong(value != 0),
         "autoshow" => SettingChange::ShowOnNewSong(value != 0),
         "startup" => SettingChange::RunOnStartup(value != 0),
