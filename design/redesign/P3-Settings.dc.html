@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phase 3 settings window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+button{font:inherit;border:0;padding:0;cursor:pointer;background:transparent;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:inherit}
+.pv{transition:all .25s ease}
+@media (prefers-reduced-motion: reduce){.pv{transition:none}}
+</style>
+</helmet>
+<div style="width: 1440px; height: 760px; box-sizing: border-box; padding: 40px; background: #2b2d33; font-family: Inter, system-ui, sans-serif; display: flex; gap: 40px; align-items: flex-start; color: #c9ccd3">
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase">Settings · tray › Settings… (click around)</div>
+    <div style="width: 1000px; height: 640px; box-sizing: border-box; border-radius: 16px; border: 1px solid rgba(255,255,255,0.10); background: #111216; box-shadow: 0 24px 60px rgba(0,0,0,0.45); display: flex; overflow: hidden; color: #dcdde2">
+
+      <nav aria-label="Settings sections" style="width: 200px; flex-shrink: 0; padding: 18px 10px; border-right: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 4px">
+        <div style="font-size: 15px; font-weight: 650; color: #ffffff; padding: 0 10px 12px">Settings</div>
+        <sc-for list="{{ sections }}" as="s" hint-placeholder-count="4">
+          <button onClick="{{ s.pick }}" aria-current="{{ s.current }}" style="height: 40px; padding: 0 12px; border-radius: 10px; justify-content: flex-start; font-size: 13px; font-weight: 600; background: {{ s.bg }}; color: {{ s.fg }}">{{ s.label }}</button>
+        </sc-for>
+      </nav>
+
+      <div style="flex-grow: 1; min-width: 0; display: flex">
+
+        <!-- Appearance -->
+        <div style="flex-grow: 1; min-width: 0; padding: 22px 24px; display: {{ showAppearance }}; flex-direction: column; gap: 18px">
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <div style="font-size: 12px; font-weight: 600; color: #a6a7b0">Colours</div>
+            <div role="radiogroup" aria-label="Colours" style="display: flex; padding: 3px; border-radius: 12px; background: rgba(255,255,255,0.06); width: fit-content">
+              <sc-for list="{{ themes }}" as="o" hint-placeholder-count="3">
+                <button role="radio" aria-checked="{{ o.checked }}" onClick="{{ o.pick }}" style="height: 34px; padding: 0 14px; border-radius: 9px; font-size: 12px; font-weight: 600; background: {{ o.bg }}; color: {{ o.fg }}">{{ o.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <div style="font-size: 12px; font-weight: 600; color: #a6a7b0">Highlight colour</div>
+            <div role="radiogroup" aria-label="Highlight colour" style="display: flex; gap: 10px">
+              <sc-for list="{{ accents }}" as="c" hint-placeholder-count="5">
+                <button role="radio" aria-checked="{{ c.checked }}" aria-label="{{ c.label }}" onClick="{{ c.pick }}" style="width: 32px; height: 32px; border-radius: 16px; background: {{ c.swatch }}; outline: 2px solid {{ c.ring }}; outline-offset: 2px"></button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="display: flex; gap: 28px">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <div style="font-size: 12px; font-weight: 600; color: #a6a7b0">Lyrics size</div>
+              <div role="radiogroup" aria-label="Lyrics size" style="display: flex; padding: 3px; border-radius: 12px; background: rgba(255,255,255,0.06)">
+                <sc-for list="{{ sizes }}" as="o" hint-placeholder-count="3">
+                  <button role="radio" aria-checked="{{ o.checked }}" onClick="{{ o.pick }}" style="height: 34px; padding: 0 14px; border-radius: 9px; font-size: 12px; font-weight: 600; background: {{ o.bg }}; color: {{ o.fg }}">{{ o.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <div style="font-size: 12px; font-weight: 600; color: #a6a7b0">Alignment</div>
+              <div role="radiogroup" aria-label="Alignment" style="display: flex; padding: 3px; border-radius: 12px; background: rgba(255,255,255,0.06)">
+                <sc-for list="{{ aligns }}" as="o" hint-placeholder-count="3">
+                  <button role="radio" aria-checked="{{ o.checked }}" onClick="{{ o.pick }}" style="height: 34px; padding: 0 14px; border-radius: 9px; font-size: 12px; font-weight: 600; background: {{ o.bg }}; color: {{ o.fg }}">{{ o.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <div style="font-size: 12px; font-weight: 600; color: #a6a7b0">Card opacity</div>
+            <div role="radiogroup" aria-label="Card opacity" style="display: flex; padding: 3px; border-radius: 12px; background: rgba(255,255,255,0.06); width: fit-content">
+              <sc-for list="{{ opacities }}" as="o" hint-placeholder-count="4">
+                <button role="radio" aria-checked="{{ o.checked }}" onClick="{{ o.pick }}" style="height: 34px; padding: 0 14px; border-radius: 9px; font-size: 12px; font-weight: 600; background: {{ o.bg }}; color: {{ o.fg }}">{{ o.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="display: flex; gap: 28px; align-items: flex-end">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <label for="font-pick" style="font-size: 12px; font-weight: 600; color: #a6a7b0">Font</label>
+              <select id="font-pick" style="height: 36px; width: 220px; border-radius: 10px; background: rgba(255,255,255,0.06); color: #ffffff; border: 1px solid rgba(255,255,255,0.12); padding: 0 10px; font: inherit; font-size: 13px">
+                <option>System (Inter on this Mac)</option>
+                <option>Any installed font…</option>
+              </select>
+            </div>
+            <button role="switch" aria-checked="true" style="height: 36px; gap: 10px; font-size: 13px; color: #dcdde2">
+              <span style="width: 36px; height: 22px; border-radius: 11px; background: {{ accent }}; position: relative; display: block"><span style="position: absolute; right: 3px; top: 3px; width: 16px; height: 16px; border-radius: 8px; background: #ffffff; display: block"></span></span>
+              Blur behind the card
+            </button>
+          </div>
+        </div>
+
+        <!-- Lyrics -->
+        <div style="flex-grow: 1; min-width: 0; padding: 22px 24px; display: {{ showLyrics }}; flex-direction: column; gap: 14px; font-size: 13px">
+          <sc-for list="{{ lyricRows }}" as="r" hint-placeholder-count="5">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; border-bottom: 1px solid rgba(255,255,255,0.06)">
+              <span>{{ r.label }}</span><span style="color: #ffffff; font-weight: 600">{{ r.value }}</span>
+            </div>
+          </sc-for>
+          <div style="font-size: 12px; color: #a6a7b0">The tray keeps these too; both change the same setting.</div>
+        </div>
+
+        <!-- Behaviour -->
+        <div style="flex-grow: 1; min-width: 0; padding: 22px 24px; display: {{ showBehaviour }}; flex-direction: column; gap: 6px; font-size: 13px">
+          <sc-for list="{{ toggles }}" as="t" hint-placeholder-count="5">
+            <button role="switch" aria-checked="{{ t.checked }}" onClick="{{ t.flip }}" style="min-height: 52px; justify-content: space-between; gap: 16px; border-bottom: 1px solid rgba(255,255,255,0.06); text-align: left">
+              <span style="display: flex; flex-direction: column; gap: 2px"><span style="color: #ffffff; font-weight: 600">{{ t.label }}</span><span style="font-size: 12px; color: #a6a7b0">{{ t.hint }}</span></span>
+              <span style="width: 36px; height: 22px; border-radius: 11px; background: {{ t.track }}; position: relative; display: block; flex-shrink: 0"><span style="position: absolute; left: {{ t.knob }}; top: 3px; width: 16px; height: 16px; border-radius: 8px; background: #ffffff; display: block"></span></span>
+            </button>
+          </sc-for>
+        </div>
+
+        <!-- Hotkeys -->
+        <div style="flex-grow: 1; min-width: 0; padding: 22px 24px; display: {{ showHotkeys }}; flex-direction: column; gap: 4px; font-size: 13px">
+          <sc-for list="{{ hotkeys }}" as="h" hint-placeholder-count="8">
+            <div style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; border-bottom: 1px solid rgba(255,255,255,0.06)">
+              <span>{{ h.label }}</span>
+              <button aria-label="{{ h.aria }}" style="height: 30px; padding: 0 10px; border-radius: 8px; background: rgba(255,255,255,0.08); font-size: 12px; font-weight: 600; color: {{ h.fg }}">{{ h.keys }}</button>
+            </div>
+          </sc-for>
+          <div style="font-size: 12px; color: #a6a7b0; padding-top: 8px">Click a shortcut, then press the new keys. A shortcut another app already owns is flagged instead of saved.</div>
+        </div>
+
+        <!-- Live preview -->
+        <div style="width: 330px; flex-shrink: 0; padding: 22px 20px; border-left: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 12px; background: #34363e">
+          <div style="font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #dcdde2">Live preview</div>
+          <div class="pv" style="height: 220px; box-sizing: border-box; border-radius: 18px; background: {{ cardBg }}; border: 1px solid {{ cardBorder }}; padding: 10px 16px 14px; display: flex; flex-direction: column">
+            <div style="height: 30px; display: flex; align-items: center; gap: 7px; font-size: 11px">
+              <div class="pv" style="width: 6px; height: 6px; border-radius: 3px; background: {{ accent }}"></div>
+              <span class="pv" style="font-weight: 600; color: {{ ink }}">Coastline</span><span class="pv" style="color: {{ inkSoft }}">Sample Artist</span>
+            </div>
+            <div class="pv" style="flex-grow: 1; display: flex; flex-direction: column; justify-content: center; align-items: {{ alignItems }}; gap: 7px; text-align: {{ textAlign }}">
+              <div class="pv" style="font-size: {{ sideSize }}; color: {{ inkSoft }}">the radio was playing something old</div>
+              <div class="pv" style="font-size: {{ mainSize }}; font-weight: 650; line-height: 1.2; color: {{ ink }}">We were running <span class="pv" style="color: {{ inkFaint }}">out of daylight</span></div>
+              <div class="pv" style="font-size: {{ sideSize }}; color: {{ inkSoft }}">chasing headlights down the coast</div>
+            </div>
+            <div style="height: 3px; border-radius: 2px; background: {{ inkTrack }}"><div class="pv" style="width: 42%; height: 3px; border-radius: 2px; background: {{ accent }}"></div></div>
+          </div>
+          <div style="font-size: 12px; line-height: 1.5; color: #dcdde2">Changes apply to the real card at once, too; there is no Save button.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 16px; width: 320px; padding-top: 28px; font-size: 13px; line-height: 1.55">
+    <div style="font-size: 15px; font-weight: 650; color: #ffffff">One place for settings</div>
+    <div>Today settings are spread over the tray and a JSON file. This window gathers them; the tray keeps its quick toggles.</div>
+    <div><b style="color: #ffffff">Live.</b> Every change applies at once and is saved; Phase 3's gate requires that nothing needs a restart.</div>
+    <div><b style="color: #ffffff">Hotkeys</b> get a recorder instead of hand-written text like <code>Ctrl+Shift+L</code>.</div>
+    <div style="color: #a6a7b0">Blur works where the OS offers it (macOS, Windows 11); elsewhere the switch is hidden. Fonts list what's installed.</div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":760}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { section: 0, theme: 0, accent: 0, size: 1, align: 1, opacity: 2,
+      toggles: [true, true, false, false, true, false] };
+  }
+  seg(labels, current, key) {
+    return labels.map((label, i) => ({
+      label,
+      checked: i === current ? 'true' : 'false',
+      bg: i === current ? 'rgba(255,255,255,0.14)' : 'transparent',
+      fg: i === current ? '#ffffff' : '#a6a7b0',
+      pick: () => this.setState({ [key]: i })
+    }));
+  }
+  renderVals() {
+    const st = this.state;
+    const light = st.theme === 2;
+    const accentList = [
+      { label: 'From the album', swatch: 'conic-gradient(#8fe0d4, #f3b27a, #d6a6ff, #8fe0d4)', value: '#8fe0d4' },
+      { label: 'Ice blue', swatch: '#8AB4FF', value: '#8AB4FF' },
+      { label: 'Amber', swatch: '#F2B05E', value: '#F2B05E' },
+      { label: 'Mint', swatch: '#6FD3B8', value: '#6FD3B8' },
+      { label: 'Coral', swatch: '#FF8F70', value: '#FF8F70' }
+    ];
+    const accent = light && st.accent === 1 ? '#2f5fc4' : accentList[st.accent].value;
+    const alpha = [0.7, 0.85, 0.95, 1][st.opacity];
+    const base = light ? '244,245,248' : (st.theme === 0 ? '29,58,64' : '17,18,22');
+    const sections = ['Appearance', 'Lyrics', 'Behaviour', 'Hotkeys'];
+    const toggleDefs = [
+      ['Run on startup', 'Start Lyra when you log in.'],
+      ['Keep the card on screen', 'Move it back if a monitor is unplugged.'],
+      ['Snap to edges', 'Drag near an edge or the centre line to snap.'],
+      ['Notify on a new song', 'A system notification with the song and lyrics status.'],
+      ['Show the card on a new song', 'Brings a hidden card up for the first lines.'],
+      ['Click-through', 'Clicks pass through the card; Ctrl+Shift+U unlocks.']
+    ];
+    const show = (i) => (st.section === i ? 'flex' : 'none');
+    return {
+      sections: sections.map((label, i) => ({
+        label,
+        current: i === st.section ? 'page' : 'false',
+        bg: i === st.section ? 'rgba(255,255,255,0.10)' : 'transparent',
+        fg: i === st.section ? '#ffffff' : '#a6a7b0',
+        pick: () => this.setState({ section: i })
+      })),
+      showAppearance: show(0), showLyrics: show(1), showBehaviour: show(2), showHotkeys: show(3),
+      themes: this.seg(['Album colours', 'Lyra dark', 'Light'], st.theme, 'theme'),
+      sizes: this.seg(['S', 'M', 'L'], st.size, 'size'),
+      aligns: this.seg(['Left', 'Centre', 'Right'], st.align, 'align'),
+      opacities: this.seg(['70%', '85%', '95%', '100%'], st.opacity, 'opacity'),
+      accents: accentList.map((c, i) => ({
+        label: c.label,
+        swatch: c.swatch,
+        checked: i === st.accent ? 'true' : 'false',
+        ring: i === st.accent ? '#ffffff' : 'transparent',
+        pick: () => this.setState({ accent: i })
+      })),
+      lyricRows: [
+        { label: 'Lines on screen', value: '3' },
+        { label: 'Karaoke', value: 'On for every song' },
+        { label: 'Lyrics sources', value: 'LRCLIB, then lyrics.ovh' },
+        { label: 'Timing step', value: '0.5 s' },
+        { label: 'Saved lyrics', value: '2 songs · Manage…' }
+      ],
+      toggles: toggleDefs.map(([label, hint], i) => ({
+        label, hint,
+        checked: st.toggles[i] ? 'true' : 'false',
+        track: st.toggles[i] ? accent : 'rgba(255,255,255,0.18)',
+        knob: st.toggles[i] ? '17px' : '3px',
+        flip: () => { const t = st.toggles.slice(); t[i] = !t[i]; this.setState({ toggles: t }); }
+      })),
+      hotkeys: [
+        ['Show / hide lyrics', 'Ctrl+Shift+L'], ['Mini-player', 'Ctrl+Shift+K'], ['Play / pause', 'Ctrl+Shift+Space'],
+        ['Next song', 'Ctrl+Shift+Right'], ['Lyrics earlier', 'Not set'], ['Lyrics later', 'Not set'],
+        ['Cycle modes', 'Ctrl+Shift+M'], ['Unlock click-through', 'Ctrl+Shift+U']
+      ].map(([label, keys]) => ({ label, keys, aria: 'Change the shortcut for ' + label + ', now ' + keys, fg: keys === 'Not set' ? '#a6a7b0' : '#ffffff' })),
+      accent,
+      cardBg: 'rgba(' + base + ',' + alpha + ')',
+      cardBorder: light ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.10)',
+      ink: light ? '#14161c' : '#ffffff',
+      inkSoft: light ? 'rgba(20,22,28,0.66)' : 'rgba(255,255,255,0.66)',
+      inkFaint: light ? 'rgba(20,22,28,0.5)' : 'rgba(255,255,255,0.48)',
+      inkTrack: light ? 'rgba(20,22,28,0.14)' : 'rgba(255,255,255,0.16)',
+      mainSize: ['17px', '20px', '23px'][st.size],
+      sideSize: ['11px', '12px', '14px'][st.size],
+      textAlign: ['left', 'center', 'right'][st.align],
+      alignItems: ['flex-start', 'center', 'flex-end'][st.align]
+    };
+  }
+}
+</script>
+</body>
+</html>
