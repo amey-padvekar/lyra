@@ -121,6 +121,15 @@ impl OverlayWindow {
         self.window.on_load_lyrics_file(handler);
     }
 
+    /// A mode picked on the card itself (compact mode's expand button).
+    pub fn on_switch_mode(&self, handler: impl Fn(OverlayMode) + 'static) {
+        self.window.on_switch_mode(move |index| {
+            if let Some(mode) = usize::try_from(index).ok().and_then(|i| OverlayMode::ALL.get(i)) {
+                handler(*mode);
+            }
+        });
+    }
+
     /// The "Search lyrics" button under a lyrics notice.
     pub fn on_search_lyrics(&self, handler: impl Fn() + 'static) {
         self.window.on_search_lyrics(handler);

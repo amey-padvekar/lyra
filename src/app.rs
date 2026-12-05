@@ -61,6 +61,8 @@ pub fn run() {
     // "Search lyrics" clicks, and the lyrics then chosen for a song.
     let (search_tx, search_rx) = mpsc::channel::<()>();
     let (chosen_tx, chosen_rx) = mpsc::channel::<(TrackId, String)>();
+    // Modes picked on the card (compact's expand button).
+    let (mode_tx, mode_rx) = mpsc::channel::<OverlayMode>();
 
     // Before the worker starts polling, so the first poll already follows the
     // saved source.
@@ -158,6 +160,9 @@ pub fn run() {
     }
     overlay.on_load_lyrics_file(move || {
         let _ = load_tx.send(());
+    });
+    overlay.on_switch_mode(move |mode| {
+        let _ = mode_tx.send(mode);
     });
     overlay.on_search_lyrics(move || {
         let _ = search_tx.send(());
@@ -352,7 +357,10 @@ pub fn run() {
         }
 
         // Mode: picked in the tray, or the next one from the hotkey.
-        let picked_mode = requests.mode.or(requests.cycle_mode.then(|| mode.next()));
+        let picked_mode = requests
+            .mode
+            .or(mode_rx.try_iter().last())
+            .or(requests.cycle_mode.then(|| mode.next()));
         if let Some(new_mode) = picked_mode {
             system.show_mode(new_mode);
         }
