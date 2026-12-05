@@ -16,6 +16,11 @@ serde_json = "1"
 slint = "1"
 thiserror = "1"
 ureq = { version = "2", features = ["json"] }
+# Album covers: decoding (JPEG and PNG are what players send) and the
+# base64 that macOS's media-control wraps them in. Both were already in the
+# tree through other crates.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+base64 = "0.22"
 # Native "open file" dialog for loading .lrc files. GTK 3 on Linux (already
 # required by tray-icon there) instead of the default xdg-portal backend,
 # which would pull in an async runtime.
@@ -36,6 +41,8 @@ tray-icon = { version = "0.24", default-features = false }
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
     "Media_Control",
+    # Reading the session's thumbnail stream (album art).
+    "Storage_Streams",
     # Monitor geometry, so a window restored onto a since-disconnected display
     # can be pulled back into view. Both are already enabled transitively by
     # winit/muda, so declaring them costs no extra build time.

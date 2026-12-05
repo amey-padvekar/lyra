@@ -6,7 +6,7 @@ use crate::hotkey::{HotkeyAction, HotkeyManager};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::{MediaCommand, MediaSource};
 use crate::playback::OffsetChange;
-use crate::settings::{HotkeySettings, KaraokeMode, LinesOnScreen};
+use crate::settings::{ColourMode, HotkeySettings, KaraokeMode, LinesOnScreen, MenuChoices};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use crate::tray::{Tray, TrayCommand};
 
@@ -34,6 +34,8 @@ pub struct SystemRequests {
     pub search_lyrics: bool,
     /// A karaoke mode picked from the tray.
     pub karaoke: Option<KaraokeMode>,
+    /// A colour mode picked from the tray.
+    pub colours: Option<ColourMode>,
     /// A line count picked from the tray.
     pub lines_on_screen: Option<LinesOnScreen>,
 }
@@ -49,9 +51,7 @@ pub struct SystemEvents {
 impl SystemEvents {
     pub fn new(
         hotkey_settings: &HotkeySettings,
-        order: ProviderOrder,
-        lines: LinesOnScreen,
-        karaoke: KaraokeMode,
+        choices: MenuChoices,
     ) -> Self {
         let hotkeys = match HotkeyManager::new(hotkey_settings) {
             Ok(hotkeys) => Some(hotkeys),
@@ -62,7 +62,7 @@ impl SystemEvents {
         };
         Self {
             hotkeys,
-            tray: create_tray(order, lines, karaoke),
+            tray: create_tray(choices),
         }
     }
 
@@ -87,6 +87,16 @@ impl SystemEvents {
         #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         if let Some(tray) = &self.tray {
             tray.set_karaoke(mode);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = mode;
+    }
+
+    /// Moves the tray's "Colours" check to `mode`.
+    pub fn show_colours(&self, mode: ColourMode) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_colours(mode);
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         let _ = mode;
@@ -129,10 +139,10 @@ impl SystemEvents {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-fn create_tray(order: ProviderOrder, lines: LinesOnScreen, karaoke: KaraokeMode) -> Option<TrayHandle> {
+fn create_tray(choices: MenuChoices) -> Option<TrayHandle> {
     // This is the only way to quit, so failing to create it is worth shouting
     // about.
-    match Tray::new(run_on_startup(), order, lines, karaoke) {
+    match Tray::new(run_on_startup(), choices) {
         Ok(tray) => Some(tray),
         Err(e) => {
             crate::log!("could not create tray icon — no way to quit from the UI: {e}");
@@ -142,7 +152,7 @@ fn create_tray(order: ProviderOrder, lines: LinesOnScreen, karaoke: KaraokeMode)
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-fn create_tray(_order: ProviderOrder, _lines: LinesOnScreen, _karaoke: KaraokeMode) -> Option<TrayHandle> {
+fn create_tray(_choices: MenuChoices) -> Option<TrayHandle> {
     None
 }
 
@@ -201,6 +211,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             TrayCommand::LoadLyricsFile => requests.load_lyrics_file = true,
             TrayCommand::SearchLyrics => requests.search_lyrics = true,
             TrayCommand::Karaoke(mode) => requests.karaoke = Some(mode),
+            TrayCommand::Colours(mode) => requests.colours = Some(mode),
             TrayCommand::LinesOnScreen(lines) => requests.lines_on_screen = Some(lines),
         }
     }

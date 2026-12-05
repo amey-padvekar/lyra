@@ -3168,8 +3168,10 @@ name = "lyra"
 version = "0.4.0"
 dependencies = [
  "anyhow",
+ "base64",
  "directories",
  "global-hotkey",
+ "image",
  "mpris",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",

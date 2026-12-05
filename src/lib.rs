@@ -1,4 +1,5 @@
 pub mod app;
+pub mod artwork;
 pub mod cache;
 pub mod domain;
 pub mod hotkey;

@@ -8,11 +8,11 @@ use std::rc::Rc;
 use slint::ComponentHandle;
 
 use super::presenter::format_mmss;
-use super::{MiniPlayer, geometry, screen};
+use super::{MiniPlayer, geometry, screen, theme};
 use crate::hotkey::VOLUME_STEP;
 use crate::media::MediaCommand;
 use crate::playback::PlaybackState;
-use crate::settings::{SettingsStore, WindowGeometry};
+use crate::settings::{ColourMode, SettingsStore, WindowGeometry};
 
 /// First-run geometry (logical px), matching `preferred-width`/`-height` in
 /// `main.slint`. `ensure_on_screen` corrects the position if it's off-screen.
@@ -128,11 +128,23 @@ pub fn is_visible(weak: &slint::Weak<MiniPlayer>) -> bool {
 pub struct MiniPlayerPresenter {
     weak: slint::Weak<MiniPlayer>,
     shown: Option<PlaybackState>,
+    colours: ColourMode,
 }
 
 impl MiniPlayerPresenter {
     pub fn new(weak: slint::Weak<MiniPlayer>) -> Self {
-        Self { weak, shown: None }
+        Self {
+            weak,
+            shown: None,
+            colours: ColourMode::default(),
+        }
+    }
+
+    /// Album colours or Lyra's own; applied on the next frame.
+    pub fn set_colours(&mut self, colours: ColourMode) {
+        self.colours = colours;
+        // Forget what was drawn so the next frame rewrites everything.
+        self.shown = None;
     }
 
     pub fn render(&mut self, state: &PlaybackState) {
@@ -154,6 +166,12 @@ impl MiniPlayerPresenter {
         }
         if first || shown.artist != state.artist {
             ui.set_track_artist(state.artist.as_str().into());
+        }
+        if first || shown.artwork != state.artwork {
+            let artwork = state.artwork.as_deref();
+            ui.set_has_artwork(artwork.is_some());
+            ui.set_artwork(theme::image_of(artwork));
+            theme::apply(&ui, theme::palette_for(artwork, self.colours));
         }
         if first || shown.source != state.source {
             ui.set_source_label(state.source.as_deref().unwrap_or_default().into());

@@ -42,6 +42,29 @@ impl MprisReader {
 }
 
 impl MediaReader for MprisReader {
+    /// From the track's `mpris:artUrl`: a local file (most players cache
+    /// covers on disk) or an http(s) address.
+    fn artwork(&mut self) -> anyhow::Result<Option<Vec<u8>>> {
+        let finder = PlayerFinder::new()?;
+        let Some(player) = self.player(&finder) else {
+            return Ok(None);
+        };
+        let metadata = player.get_metadata()?;
+        let Some(url) = metadata.art_url() else {
+            return Ok(None);
+        };
+        match file_path(url) {
+            Some(path) => {
+                let size = std::fs::metadata(&path)?.len();
+                if size > super::MAX_ARTWORK_BYTES {
+                    return Ok(None);
+                }
+                Ok(Some(std::fs::read(path)?))
+            }
+            None => super::download_artwork(url),
+        }
+    }
+
     fn poll(&mut self) -> anyhow::Result<Option<NowPlaying>> {
         let finder = PlayerFinder::new()?;
         let Some(player) = self.player(&finder) else {
@@ -141,6 +164,28 @@ impl MediaReader for MprisReader {
 
 fn adjusted_volume(current: f64, delta_percent: i8) -> f64 {
     (current + f64::from(delta_percent) / 100.0).clamp(0.0, 1.0)
+}
+
+/// The local path in a `file://` URL, with `%XX` escapes decoded.
+fn file_path(url: &str) -> Option<std::path::PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && let Some(hex) = rest.get(i + 1..i + 3)
+            && let Ok(byte) = u8::from_str_radix(hex, 16)
+        {
+            out.push(byte);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    use std::os::unix::ffi::OsStringExt;
+    Some(std::ffi::OsString::from_vec(out).into())
 }
 
 #[cfg(test)]

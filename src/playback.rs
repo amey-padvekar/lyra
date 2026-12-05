@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::domain::NowPlaying;
+use crate::artwork::Artwork;
 use crate::lyrics::LyricLine;
 use crate::lyrics::words::estimate_word_timings;
 use crate::settings::KaraokeMode;
@@ -94,6 +95,8 @@ pub struct PlaybackState {
     pub lyrics_generation: u64,
     /// Index of `line` in `all_lines`; `None` before the first line.
     pub line_index: Option<usize>,
+    /// The playing track's cover, once the media worker has found one.
+    pub artwork: Option<Arc<Artwork>>,
     pub next_line: String,
     pub position_ms: u64,
     pub duration_ms: u64,
@@ -220,6 +223,7 @@ impl PlaybackController {
             );
             self.engine.set_lyrics(Vec::new());
             self.raw_lyrics.clear();
+            self.state.artwork = None;
             self.set_all_lines(&[]);
             let saved = self.offsets.get(&offset_key(&np.title, &np.artist)).copied();
             self.apply_offset(saved.unwrap_or(0));
@@ -267,6 +271,17 @@ impl PlaybackController {
                 );
                 false
             }
+        }
+    }
+
+    /// The media worker's cover for a track. Ignored if another track has
+    /// started since; `None` means the track has none.
+    pub fn on_artwork(&mut self, title: &str, artist: &str, artwork: Option<Arc<Artwork>>) {
+        if let Some((current_title, current_artist, _)) = &self.current_track
+            && current_title == title
+            && current_artist == artist
+        {
+            self.state.artwork = artwork;
         }
     }
 
@@ -537,6 +552,24 @@ mod tests {
         assert!(hub.state(now).words.is_empty());
         hub.set_karaoke(KaraokeMode::WordTimedOnly);
         assert_eq!(hub.state(now).words.len(), 2);
+    }
+
+
+    #[test]
+    fn artwork_follows_the_track() {
+        let now = Instant::now();
+        let mut hub = PlaybackController::new();
+        hub.on_now_playing(np("A", "X", 180_000, 0, now)).unwrap();
+        let cover = Arc::new(Artwork {
+            pixels: slint::SharedPixelBuffer::new(1, 1),
+            palette: crate::artwork::Palette::default(),
+        });
+        hub.on_artwork("Other", "X", Some(cover.clone()));
+        assert!(hub.state(now).artwork.is_none());
+        hub.on_artwork("A", "X", Some(cover.clone()));
+        assert_eq!(hub.state(now).artwork, Some(cover));
+        hub.on_now_playing(np("B", "X", 180_000, 0, now)).unwrap();
+        assert!(hub.state(now).artwork.is_none());
     }
 
 }

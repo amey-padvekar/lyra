@@ -6,7 +6,7 @@
 mod system;
 mod workers;
 
-use workers::{LyricsRequest, MediaRequest};
+use workers::{ArtworkUpdate, LyricsRequest, MediaRequest};
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -51,6 +51,7 @@ pub fn run() {
     let (np_tx, np_rx) = mpsc::channel::<NowPlaying>();
     let (media_tx, media_rx) = mpsc::channel::<MediaRequest>();
     let (sources_tx, sources_rx) = mpsc::channel::<Vec<MediaSource>>();
+    let (art_tx, art_rx) = mpsc::channel::<ArtworkUpdate>();
     let (lyrics_req_tx, lyrics_req_rx) = mpsc::channel::<LyricsRequest>();
     let (lyrics_res_tx, lyrics_res_rx) = mpsc::channel::<(TrackId, Vec<LyricLine>)>();
     let (seek_tx, seek_rx) = mpsc::channel::<f32>();
@@ -65,7 +66,7 @@ pub fn run() {
     // saved source.
     let mut selected_source = settings.media.preferred_source.clone();
     let _ = media_tx.send(MediaRequest::SelectSource(selected_source.clone()));
-    workers::spawn_media(np_tx, sources_tx, media_rx);
+    workers::spawn_media(np_tx, sources_tx, art_tx, media_rx);
     workers::spawn_lyrics(lyrics_req_rx, lyrics_res_tx);
 
     // The overlay keeps its own handle for geometry; this one records the
@@ -169,12 +170,8 @@ pub fn run() {
     let mut provider_order = settings.lyrics.provider_order;
     let mut lines_on_screen = settings.lyrics.lines_on_screen;
     let mut karaoke = settings.lyrics.karaoke;
-    let system = system::SystemEvents::new(
-        &settings.hotkeys,
-        provider_order,
-        lines_on_screen,
-        karaoke,
-    );
+    let mut colours = settings.appearance.colours;
+    let system = system::SystemEvents::new(&settings.hotkeys, settings.menu_choices());
     let mut playback = PlaybackController::new();
     playback.set_karaoke(karaoke);
     playback.set_saved_offsets(settings.lyrics.offsets.clone());
@@ -185,7 +182,9 @@ pub fn run() {
     let dialog_open = Rc::new(Cell::new(false));
     let mut presenter = OverlayPresenter::new(weak.clone());
     presenter.set_extra_lines(lines_on_screen.extra_per_side());
+    presenter.set_colours(colours);
     let mut mini_presenter = MiniPlayerPresenter::new(mini_weak.clone());
+    mini_presenter.set_colours(colours);
     let mut sources: Vec<MediaSource> = Vec::new();
     system.show_sources(&sources, selected_source.as_deref());
 
@@ -257,6 +256,18 @@ pub fn run() {
             }
         }
 
+        // After now-playing, so a cover sent right after its track's first
+        // reading finds that track already current.
+        for update in art_rx.try_iter() {
+            crate::log!(
+                "artwork: {} for {} - {}",
+                if update.artwork.is_some() { "found" } else { "none" },
+                update.title,
+                update.artist
+            );
+            playback.on_artwork(&update.title, &update.artist, update.artwork);
+        }
+
         while let Ok((track_id, lines)) = lyrics_res_rx.try_recv() {
             playback.on_lyrics(&track_id, lines);
         }
@@ -326,6 +337,23 @@ pub fn run() {
                 }
                 Ok(None) => crate::log!("lyrics: {} holds no lyrics, ignored", path.display()),
                 Err(e) => crate::log!("lyrics: could not load {}: {e}", path.display()),
+            }
+        }
+
+        if let Some(mode) = requests.colours {
+            system.show_colours(mode);
+        }
+        if let Some(mode) = requests.colours
+            && mode != colours
+        {
+            colours = mode;
+            crate::log!("appearance: {}", mode.label());
+            presenter.set_colours(mode);
+            mini_presenter.set_colours(mode);
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.appearance.colours = mode)
+            {
+                crate::log!("could not save the colours setting: {e}");
             }
         }
 

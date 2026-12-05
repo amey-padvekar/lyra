@@ -2,14 +2,17 @@
 // Lyrics are the hero; track info is one small line; transport appears on
 // hover. Colours live here so a later artwork tint (direction C) only has to
 // change this global.
-global Theme {
+// Exported and `in-out` so the presenters can tint it from the album cover
+// (Phase 3). Each window has its own copy of a global, so the card and the
+// mini-player are set separately; the search window keeps these defaults.
+export global Theme {
     // Ice blue, after Vega, the brightest star in the constellation Lyra.
-    out property <color> accent: #8ab4ff;
-    out property <color> accent-soft: #8ab4ff29;
+    in-out property <color> accent: #8ab4ff;
+    in-out property <color> accent-soft: #8ab4ff29;
     // Glyphs drawn on an accent fill.
-    out property <color> on-accent: #0d0f14;
-    out property <color> card: #111216f2;
-    out property <color> card-active: #111216f5;
+    in-out property <color> on-accent: #0d0f14;
+    in-out property <color> card: #111216f2;
+    in-out property <color> card-active: #111216f5;
     out property <color> border: #ffffff14;
     out property <color> border-active: #ffffff24;
     out property <color> text-strong: #dcdde2;
@@ -355,6 +358,9 @@ export component MainWindow inherits Window {
     background: transparent;
 
     in property <string> track-title;
+    // The album cover, shown in place of the header's dot when there is one.
+    in property <image> artwork;
+    in property <bool> has-artwork;
     in property <string> track-artist;
     // "Music", "Firefox", ... or empty when the platform doesn't say.
     in property <string> source-label;
@@ -475,7 +481,12 @@ export component MainWindow inherits Window {
             border-color: controls-visible ? Theme.border-active : Theme.border;
             background: controls-visible ? Theme.card-active : Theme.card;
 
-            animate background, border-color {
+            // Slow enough that a new song's tint fades in rather than flashing.
+            animate background {
+                duration: 500ms;
+                easing: ease-in-out;
+            }
+            animate border-color {
                 duration: 160ms;
                 easing: ease-out;
             }
@@ -493,11 +504,24 @@ export component MainWindow inherits Window {
 
                     VerticalLayout {
                         alignment: center;
-                        Rectangle {
+                        if !has-artwork: Rectangle {
                             width: 6px;
                             height: 6px;
                             border-radius: 3px;
                             background: Theme.accent;
+                        }
+                        if has-artwork: Rectangle {
+                            width: 22px;
+                            height: 22px;
+                            border-radius: 6px;
+                            clip: true;
+                            Image {
+                                width: 100%;
+                                height: 100%;
+                                source: artwork;
+                                image-fit: cover;
+                                accessible-role: none;
+                            }
                         }
                     }
                     Text {
@@ -821,6 +845,9 @@ export component MiniPlayer inherits Window {
     // First character of the title for the artwork tile (Slint has no
     // substring, so Rust supplies it); "♪" when nothing is playing.
     in property <string> track-initial: "♪";
+    // The album cover, shown in place of the letter when there is one.
+    in property <image> artwork;
+    in property <bool> has-artwork;
     // "Spotify", "Google Chrome", ... or empty when the platform doesn't say.
     in property <string> source-label;
     in property <string> current-line;
@@ -908,7 +935,11 @@ export component MiniPlayer inherits Window {
             background: hovered ? Theme.card-active : Theme.card;
             clip: true;
 
-            animate background, border-color {
+            animate background {
+                duration: 500ms;
+                easing: ease-in-out;
+            }
+            animate border-color {
                 duration: 160ms;
                 easing: ease-out;
             }
@@ -918,15 +949,23 @@ export component MiniPlayer inherits Window {
                 padding-right: 10px;
                 spacing: 12px;
 
-                // Artwork placeholder until Phase 3 brings real artwork.
+                // The cover, or the title's first letter when there is none.
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
                         width: 48px;
                         height: 48px;
                         border-radius: 10px;
+                        clip: true;
                         background: Theme.accent-soft;
-                        Text {
+                        if has-artwork: Image {
+                            width: 100%;
+                            height: 100%;
+                            source: artwork;
+                            image-fit: cover;
+                            accessible-role: none;
+                        }
+                        if !has-artwork: Text {
                             text: track-initial;
                             color: Theme.accent;
                             font-size: 20px;

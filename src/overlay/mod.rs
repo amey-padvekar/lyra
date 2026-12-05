@@ -12,6 +12,7 @@ mod mini;
 mod presenter;
 mod screen;
 mod search;
+mod theme;
 
 pub use mini::{
     MiniPlayerPresenter, MiniPlayerWindow, is_visible as mini_player_is_visible,

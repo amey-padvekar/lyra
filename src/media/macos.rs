@@ -114,9 +114,7 @@ impl MacNowPlaying {
 impl AppleScriptReader {
     /// Every scriptable player that currently has a track, in priority order.
     fn scan(&self) -> anyhow::Result<Vec<(&'static ScriptablePlayer, MacNowPlaying)>> {
-        let output = Command::new("osascript")
-            .args(["-l", "JavaScript", "-e", SCAN_SCRIPT])
-            .output()
+        let output = osascript(&["-l", "JavaScript", "-e", SCAN_SCRIPT])
             .context("failed to run osascript for macOS media poll")?;
 
         if !output.status.success() {
@@ -158,9 +156,7 @@ impl AppleScriptReader {
         let only = only.map_or_else(|| "null".to_string(), |p| format!("\"{}\"", p.script_name));
         let script = format!("const ONLY = {only};\n{body}\n{DISPATCH_SCRIPT}");
 
-        let output = Command::new("osascript")
-            .args(["-l", "JavaScript", "-e", script.as_str()])
-            .output()
+        let output = osascript(&["-l", "JavaScript", "-e", script.as_str()])
             .context("failed to run osascript for macOS media command")?;
 
         if !output.status.success() {
@@ -187,6 +183,70 @@ const SOURCES_SCAN_MAX_AGE: Duration = Duration::from_secs(3);
 /// How long a scan stays good for `poll`: long enough that the scan
 /// `sources()` makes just before a poll in the same tick is reused.
 const POLL_SCAN_MAX_AGE: Duration = Duration::from_millis(500);
+
+/// Longest an AppleScript call may take. A player that has stopped
+/// answering Apple Events would otherwise hold `osascript` for its two-minute
+/// AppleEvent timeout, and with it the media thread and the whole card.
+const OSASCRIPT_LIMIT: Duration = Duration::from_secs(4);
+
+/// Runs `osascript` with `args`, killing it after `OSASCRIPT_LIMIT`.
+fn osascript(args: &[&str]) -> anyhow::Result<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let mut child = Command::new("osascript")
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Read both pipes on their own threads, so a large result can't fill a
+    // pipe and stall the script while we wait for it to exit.
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let stderr = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if started.elapsed() > OSASCRIPT_LIMIT {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("osascript took longer than {:?}; is the player responding?", OSASCRIPT_LIMIT);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
+}
+
+/// A cover for a player read through AppleScript. Only Spotify names one
+/// (as a URL); Music's `raw data of artwork` can stall for a minute on an
+/// AppleEvent timeout, and Music is nearly always the system session, whose
+/// cover comes from `media-control` instead.
+fn script_artwork(player: &ScriptablePlayer) -> anyhow::Result<Option<Vec<u8>>> {
+    if player.bundle_id != "com.spotify.client" {
+        return Ok(None);
+    }
+    let output = osascript(&["-e", "tell application \"Spotify\" to artwork url of current track"])
+        .context("failed to run osascript for Spotify artwork")?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    super::download_artwork(&url)
+}
 
 /// What the last `poll` showed, so a command reaches the player on screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -399,6 +459,17 @@ impl MediaReader for HybridReader {
                     None => np,
                 }))
             }
+        }
+    }
+
+    fn artwork(&mut self) -> anyhow::Result<Option<Vec<u8>>> {
+        match self.shown {
+            Shown::System => match &self.adapter {
+                Some(adapter) => adapter.artwork(),
+                None => Ok(None),
+            },
+            Shown::Script(player) => script_artwork(player),
+            Shown::Nothing => Ok(None),
         }
     }
 

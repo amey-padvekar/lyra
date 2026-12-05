@@ -1,10 +1,12 @@
 //! Background threads. Neither may touch Slint state: results go back to the
 //! UI thread over channels, drained by the frame timer in `app::run`.
 
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
 
+use crate::artwork::{self, Artwork};
 use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
 use crate::lyrics::cache::LyricsCache;
@@ -14,6 +16,17 @@ use crate::media::{MediaCommand, MediaReader, MediaSource, PlatformReader};
 use crate::playback::TrackId;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// Polls to keep asking for a new track's cover: players often publish the
+/// title first and the artwork a moment later.
+const ARTWORK_ATTEMPTS: u32 = 3;
+
+/// A track's cover, decoded, or `None` once it's clear there isn't one.
+#[derive(Clone, Debug)]
+pub struct ArtworkUpdate {
+    pub title: String,
+    pub artist: String,
+    pub artwork: Option<Arc<Artwork>>,
+}
 
 /// Sent from the UI thread to the media thread.
 #[derive(Clone, Debug)]
@@ -32,11 +45,16 @@ pub enum MediaRequest {
 pub fn spawn_media(
     np_tx: Sender<NowPlaying>,
     sources_tx: Sender<Vec<MediaSource>>,
+    art_tx: Sender<ArtworkUpdate>,
     req_rx: Receiver<MediaRequest>,
 ) {
     thread::spawn(move || {
         let mut reader = PlatformReader::new();
         let mut last_sources: Option<Vec<MediaSource>> = None;
+        // The track whose cover was last looked for, and how many more polls
+        // to keep asking.
+        let mut art_track: Option<(String, String)> = None;
+        let mut art_attempts_left = 0;
         // `app` queues the saved source before spawning this thread. Apply it
         // before the first poll, or startup briefly shows (and fetches lyrics
         // for) the automatic session instead.
@@ -57,8 +75,30 @@ pub fn spawn_media(
 
             match reader.poll() {
                 Ok(Some(np)) => {
+                    let key = (np.title.clone(), np.artist.clone());
                     if np_tx.send(np).is_err() {
                         break;
+                    }
+                    if art_track.as_ref() != Some(&key) {
+                        art_track = Some(key);
+                        art_attempts_left = ARTWORK_ATTEMPTS;
+                    }
+                    if art_attempts_left > 0
+                        && let Some((title, artist)) = &art_track
+                    {
+                        art_attempts_left -= 1;
+                        let found = fetch_artwork(&mut reader);
+                        if found.is_some() || art_attempts_left == 0 {
+                            art_attempts_left = 0;
+                            let update = ArtworkUpdate {
+                                title: title.clone(),
+                                artist: artist.clone(),
+                                artwork: found.map(Arc::new),
+                            };
+                            if art_tx.send(update).is_err() {
+                                break;
+                            }
+                        }
                     }
                 }
                 Ok(None) => {}
@@ -85,6 +125,26 @@ pub fn spawn_media(
             }
         }
     });
+}
+
+/// The playing track's cover, decoded. Failures are logged and read as "no
+/// cover": artwork is decoration, never worth an error on screen.
+fn fetch_artwork(reader: &mut PlatformReader) -> Option<Artwork> {
+    let bytes = match reader.artwork() {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return None,
+        Err(e) => {
+            crate::log!("artwork: could not read the cover: {e}");
+            return None;
+        }
+    };
+    match artwork::decode(&bytes) {
+        Ok(artwork) => Some(artwork),
+        Err(e) => {
+            crate::log!("artwork: could not decode the cover ({} bytes): {e}", bytes.len());
+            None
+        }
+    }
 }
 
 /// Merges back-to-back volume steps into one, keeping everything else in

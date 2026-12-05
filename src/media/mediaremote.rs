@@ -121,6 +121,30 @@ impl MediaRemoteAdapter {
     }
 }
 
+impl MediaRemoteAdapter {
+    /// The system session's cover, from a one-off `media-control get` (the
+    /// stream runs with `--no-artwork`, so it doesn't carry a JPEG every
+    /// update).
+    pub fn artwork(&self) -> anyhow::Result<Option<Vec<u8>>> {
+        let output = CANDIDATES
+            .iter()
+            .find_map(|path| Command::new(path).arg("get").output().ok())
+            .ok_or_else(|| anyhow::anyhow!("media-control not found"))?;
+        if !output.status.success() {
+            anyhow::bail!("media-control get failed: {}", String::from_utf8_lossy(&output.stderr).trim());
+        }
+        let payload: Value = serde_json::from_slice(&output.stdout)?;
+        Ok(artwork_from_payload(&payload))
+    }
+}
+
+/// The decoded `artworkData` of a `media-control get` payload, if any.
+fn artwork_from_payload(payload: &Value) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let data = payload.get("artworkData")?.as_str()?;
+    base64::engine::general_purpose::STANDARD.decode(data.trim()).ok().filter(|bytes| !bytes.is_empty())
+}
+
 /// Pure and unit-testable: maps one `media-control --micros` payload object
 /// into a `NowPlaying`. `bundleIdentifier`, `playing`, and `title` are the
 /// only keys documented as always present when the payload is non-empty;
@@ -202,6 +226,13 @@ fn micros_field(payload: &Value, key: &str) -> u64 {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn artwork_is_read_from_its_base64() {
+        assert_eq!(artwork_from_payload(&json!({"artworkData": "/9j/4A=="})), Some(vec![0xff, 0xd8, 0xff, 0xe0]));
+        assert_eq!(artwork_from_payload(&json!({"title": "x"})), None);
+        assert_eq!(artwork_from_payload(&json!({"artworkData": "%%%"})), None);
+    }
 
     #[test]
     fn parses_a_full_payload() {

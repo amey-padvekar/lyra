@@ -33,6 +33,7 @@ pub struct Settings {
     pub hotkeys: HotkeySettings,
     pub media: MediaSettings,
     pub lyrics: LyricsSettings,
+    pub appearance: AppearanceSettings,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -72,6 +73,55 @@ impl KaraokeMode {
             KaraokeMode::AllSongs => "On for every song",
             KaraokeMode::WordTimedOnly => "Only songs with word timings",
             KaraokeMode::Off => "Off",
+        }
+    }
+}
+
+/// The settings the tray shows as check marks, for building its menus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MenuChoices {
+    pub provider_order: ProviderOrder,
+    pub lines_on_screen: LinesOnScreen,
+    pub karaoke: KaraokeMode,
+    pub colours: ColourMode,
+}
+
+impl Settings {
+    pub fn menu_choices(&self) -> MenuChoices {
+        MenuChoices {
+            provider_order: self.lyrics.provider_order,
+            lines_on_screen: self.lyrics.lines_on_screen,
+            karaoke: self.lyrics.karaoke,
+            colours: self.appearance.colours,
+        }
+    }
+}
+
+/// Window colours.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppearanceSettings {
+    pub colours: ColourMode,
+}
+
+/// Where the card's colours come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColourMode {
+    /// Tinted from the playing song's cover (Lyra's own when there is none).
+    #[default]
+    AlbumColours,
+    /// Always Lyra's own dark card and ice-blue accent.
+    LyraDark,
+}
+
+impl ColourMode {
+    pub const ALL: [ColourMode; 2] = [ColourMode::AlbumColours, ColourMode::LyraDark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ColourMode::AlbumColours => "Album colours",
+            ColourMode::LyraDark => "Lyra dark",
         }
     }
 }
