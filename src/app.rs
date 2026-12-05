@@ -21,12 +21,16 @@ use crate::lyrics::LyricLine;
 use crate::lyrics::user::{UserLyrics, lines_from_text};
 use crate::media::MediaSource;
 use crate::overlay::{
-    LyricsSearchWindow, MiniPlayerPresenter, MiniPlayerWindow, OverlayPresenter, OverlayWindow,
+    LyricsSearchWindow, MiniPlayerPresenter, MiniPlayerWindow, OverlayPresenter, OverlayWindow, SettingChange,
+    SettingsView, SettingsWindowHandle,
     grow_overlay_height,
     mini_player_is_visible, set_mini_player_visible,
 };
 use crate::playback::{PlaybackController, TrackId};
-use crate::settings::{OverlayMode, Settings, SettingsStore, WindowGeometry};
+use crate::lyrics::fetcher::ProviderOrder;
+use crate::settings::{
+    AppearanceSettings, KaraokeMode, LinesOnScreen, OverlayMode, Settings, SettingsStore, WindowGeometry,
+};
 
 /// Room one outer lyric line takes on the card (14 px text plus the gap).
 const EXTRA_LINE_HEIGHT: f32 = 28.0;
@@ -146,6 +150,21 @@ pub fn run() {
             crate::log!("could not hide overlay: {e}");
         }
     });
+    // Settings window: its changes come back over this channel and are
+    // applied in the frame loop alongside the tray's.
+    let (setting_tx, setting_rx) = mpsc::channel::<SettingChange>();
+    let settings_window = SettingsWindowHandle::new()
+        .inspect_err(|e| crate::log!("could not create the settings window, continuing without it: {e}"))
+        .ok();
+    if let Some(window) = &settings_window {
+        window.on_change(move |change| {
+            let _ = setting_tx.send(change);
+        });
+    }
+    let hotkey_settings = settings.hotkeys.clone();
+    // What the settings window last showed, so it's only rewritten on change.
+    let mut settings_shown: Option<(AppearanceSettings, LinesOnScreen, KaraokeMode, ProviderOrder, Option<bool>)> = None;
+
     let search = LyricsSearchWindow::new()
         .inspect_err(|e| crate::log!("could not create the lyrics search window, continuing without it: {e}"))
         .ok();
@@ -219,7 +238,66 @@ pub fn run() {
             return;
         };
 
-        let requests = system.poll();
+        let mut requests = system.poll();
+
+        // Settings window changes: those the tray also offers become the same
+        // requests; the appearance-only ones are applied here.
+        let mut look_changed = false;
+        for change in setting_rx.try_iter() {
+            match change {
+                SettingChange::Colours(m) => requests.colours = Some(m),
+                SettingChange::Mode(m) => requests.mode = Some(m),
+                SettingChange::Lines(l) => requests.lines_on_screen = Some(l),
+                SettingChange::Karaoke(k) => requests.karaoke = Some(k),
+                SettingChange::Sources(o) => requests.lyrics_order = Some(o),
+                SettingChange::Snap(on) => requests.toggle_snapping |= on != snapping,
+                SettingChange::RunOnStartup(on) => system.set_run_on_startup(on),
+                SettingChange::Highlight(h) => {
+                    look.highlight = h;
+                    look_changed = true;
+                }
+                SettingChange::LyricsSize(size) => {
+                    look.lyrics_size = size;
+                    look_changed = true;
+                }
+                SettingChange::Alignment(align) => {
+                    look.alignment = align;
+                    look_changed = true;
+                }
+                SettingChange::CardOpacity(percent) => {
+                    look.card_opacity = percent;
+                    look_changed = true;
+                }
+            }
+        }
+        if look_changed {
+            presenter.set_look(&look);
+            mini_presenter.set_look(&look);
+            let saved = look.clone();
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| {
+                    s.appearance.highlight = saved.highlight;
+                    s.appearance.lyrics_size = saved.lyrics_size;
+                    s.appearance.alignment = saved.alignment;
+                    s.appearance.card_opacity = saved.card_opacity;
+                })
+            {
+                crate::log!("could not save appearance settings: {e}");
+            }
+        }
+        if requests.open_settings
+            && let Some(window) = &settings_window
+        {
+            settings_shown = None;
+            window.open(&SettingsView {
+                look: &look,
+                lines: lines_on_screen,
+                karaoke,
+                sources: provider_order,
+                run_on_startup: system.run_on_startup(),
+                hotkeys: &hotkey_settings,
+            });
+        }
         if requests.quit {
             crate::log!("quit requested from tray");
             // Ends `run_event_loop_until_quit()`, so `run()` returns and the
@@ -367,6 +445,7 @@ pub fn run() {
 
         if requests.toggle_snapping {
             snapping = !snapping;
+            look.snap_to_edges = snapping;
             crate::log!("windows: snap to edges {snapping}");
             for switch in &snap_switches {
                 switch.set(snapping);
@@ -392,6 +471,7 @@ pub fn run() {
         {
             crate::log!("overlay: {} mode", new_mode.label());
             mode = new_mode;
+            look.mode = new_mode;
             let saved = source_store.as_ref().and_then(|store| *mode.geometry(&mut store.load()));
             mode_overlay.set_mode(mode, saved);
             if let Some(store) = &source_store
@@ -491,6 +571,27 @@ pub fn run() {
         }
         presenter.render(state);
         mini_presenter.render(state);
+
+        // An open settings window follows changes from anywhere (the tray,
+        // hotkeys) and previews the song playing.
+        if let Some(window) = &settings_window
+            && window.is_visible()
+        {
+            let startup = system.run_on_startup();
+            let shown = (look.clone(), lines_on_screen, karaoke, provider_order, startup);
+            if settings_shown.as_ref() != Some(&shown) {
+                window.sync(&SettingsView {
+                    look: &look,
+                    lines: lines_on_screen,
+                    karaoke,
+                    sources: provider_order,
+                    run_on_startup: startup,
+                    hotkeys: &hotkey_settings,
+                });
+                settings_shown = Some(shown);
+            }
+            window.show_preview(state, &look);
+        }
     });
 
     if let Err(e) = overlay.run() {

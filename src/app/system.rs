@@ -42,6 +42,8 @@ pub struct SystemRequests {
     pub cycle_mode: bool,
     /// "Snap to edges" was clicked in the tray.
     pub toggle_snapping: bool,
+    /// "Settings…" was picked from the tray.
+    pub open_settings: bool,
     /// A line count picked from the tray.
     pub lines_on_screen: Option<LinesOnScreen>,
 }
@@ -97,6 +99,24 @@ impl SystemEvents {
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         let _ = mode;
+    }
+
+    /// Whether Lyra starts at login; `None` where there's no such setting.
+    pub fn run_on_startup(&self) -> Option<bool> {
+        run_on_startup()
+    }
+
+    /// Turns starting at login on or off (from the settings window), and
+    /// updates the tray's check to match.
+    pub fn set_run_on_startup(&self, on: bool) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if run_on_startup().is_some_and(|now| now != on)
+            && let Some(tray) = &self.tray
+        {
+            toggle_run_on_startup(tray);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = on;
     }
 
     /// Sets the tray's "Snap to edges" check.
@@ -241,6 +261,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             TrayCommand::Colours(mode) => requests.colours = Some(mode),
             TrayCommand::Mode(mode) => requests.mode = Some(mode),
             TrayCommand::ToggleSnapping => requests.toggle_snapping = true,
+            TrayCommand::OpenSettings => requests.open_settings = true,
             TrayCommand::LinesOnScreen(lines) => requests.lines_on_screen = Some(lines),
         }
     }

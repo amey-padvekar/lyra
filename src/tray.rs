@@ -24,6 +24,7 @@ const COLOURS_PREFIX: &str = "lyra.colours:";
 /// Followed by the mode's index in `OverlayMode::ALL`.
 const MODE_PREFIX: &str = "lyra.mode:";
 const SNAP_ID: &str = "lyra.snap";
+const SETTINGS_ID: &str = "lyra.settings";
 const LYRICS_EARLIER_ID: &str = "lyra.lyrics-earlier";
 const LYRICS_LATER_ID: &str = "lyra.lyrics-later";
 const LYRICS_RESET_ID: &str = "lyra.lyrics-reset";
@@ -53,6 +54,7 @@ pub enum TrayCommand {
     Colours(ColourMode),
     Mode(OverlayMode),
     ToggleSnapping,
+    OpenSettings,
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -178,6 +180,7 @@ impl Tray {
             &sources_menu,
             &lyrics_menu,
             &colours_menu,
+            &MenuItem::with_id(SETTINGS_ID, "Settings…", true, None),
             &PredefinedMenuItem::separator(),
         ])?;
         if let Some(item) = &startup_item {
@@ -326,6 +329,7 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         LYRICS_LOAD_ID => Some(TrayCommand::LoadLyricsFile),
         LYRICS_SEARCH_ID => Some(TrayCommand::SearchLyrics),
         SNAP_ID => Some(TrayCommand::ToggleSnapping),
+        SETTINGS_ID => Some(TrayCommand::OpenSettings),
         LYRICS_EARLIER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Earlier)),
         LYRICS_LATER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Later)),
         LYRICS_RESET_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Reset)),
@@ -409,6 +413,7 @@ mod tests {
         assert_eq!(command_for("lyra.colours:1"), Some(TrayCommand::Colours(ColourMode::LyraDark)));
         assert_eq!(command_for("lyra.mode:2"), Some(TrayCommand::Mode(OverlayMode::Artwork)));
         assert_eq!(command_for(SNAP_ID), Some(TrayCommand::ToggleSnapping));
+        assert_eq!(command_for(SETTINGS_ID), Some(TrayCommand::OpenSettings));
         assert_eq!(
             command_for(LYRICS_RESET_ID),
             Some(TrayCommand::LyricsTiming(OffsetChange::Reset))

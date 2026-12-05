@@ -1730,3 +1730,555 @@ export component LyricsSearch inherits Window {
         }
     }
 }
+
+// A row of mutually exclusive choices, as in the settings window.
+component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> selected;
+    in property <string> label;
+    callback picked(int);
+
+    height: 36px;
+    border-radius: 12px;
+    background: #ffffff0f;
+    accessible-role: tab-list;
+    accessible-label: label;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        alignment: start;
+        for option[i] in options: Rectangle {
+            border-radius: 9px;
+            background: i == selected ? #ffffff24 : (touch.has-hover ? #ffffff0a : transparent);
+            min-width: text.preferred-width + 26px;
+            accessible-role: tab;
+            accessible-label: option;
+            accessible-item-selected: i == selected;
+            accessible-action-default => {
+                root.picked(i);
+            }
+            text := Text {
+                text: option;
+                color: i == selected ? #ffffff : Theme.text-muted;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.picked(i);
+                }
+            }
+        }
+    }
+}
+
+// An on/off switch with its label and a line of explanation.
+component SettingSwitch inherits Rectangle {
+    in property <bool> on;
+    in property <string> label;
+    in property <string> hint;
+    callback toggled(bool);
+
+    min-height: 56px;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-description: hint;
+    accessible-checked: on;
+    accessible-action-default => {
+        root.toggled(!on);
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: label;
+                color: #ffffff;
+                font-size: 13px;
+                font-weight: 600;
+            }
+            Text {
+                text: hint;
+                color: Theme.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 38px;
+                height: 22px;
+                border-radius: 11px;
+                background: on ? Theme.accent : #ffffff2e;
+                animate background {
+                    duration: 160ms;
+                }
+                Rectangle {
+                    x: on ? parent.width - self.width - 3px : 3px;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: #ffffff;
+                    animate x {
+                        duration: 160ms;
+                        easing: ease-out;
+                    }
+                }
+            }
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled(!on);
+        }
+    }
+}
+
+// A labelled setting: a caption above its control.
+component SettingGroup inherits VerticalLayout {
+    in property <string> label;
+    spacing: 8px;
+    Text {
+        text: label;
+        color: Theme.text-muted;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    @children
+}
+
+export struct HotkeyRow {
+    label: string,
+    keys: string,
+}
+
+// Every setting in one place, applied as soon as it changes (no Save).
+// Opened from the tray. The preview on the right is a small copy of the card
+// in its current colours and type settings.
+export component SettingsWindow inherits Window {
+    preferred-width: 900px;
+    preferred-height: 600px;
+    min-width: 760px;
+    min-height: 520px;
+    title: "Lyra settings";
+    background: #111216;
+    default-font-size: 13px;
+
+    // Each choice as its index in the matching Rust `ALL` list.
+    in-out property <int> colours;
+    in-out property <int> highlight;
+    in-out property <int> lyrics-size: 1;
+    in-out property <int> alignment: 1;
+    in-out property <int> card-opacity: 2;
+    in-out property <int> mode: 1;
+    in-out property <int> lines;
+    in-out property <int> karaoke;
+    in-out property <int> sources;
+    in-out property <bool> snap: true;
+    in property <bool> has-startup;
+    in-out property <bool> startup;
+    in property <[HotkeyRow]> hotkeys;
+
+    // The preview's text: the song playing, or a sample.
+    in property <string> preview-title: "Coastline";
+    in property <string> preview-artist: "Sample Artist";
+    in property <string> preview-previous: "the radio was playing something old";
+    in property <string> preview-current: "We were running out of daylight";
+    in property <string> preview-next: "chasing headlights down the coast";
+
+    // `key` names the setting ("colours", "highlight", ...), `value` is the
+    // new index (or 0/1 for switches).
+    callback changed(string, int);
+
+    property <int> section: 0;
+    property <[string]> sections: ["Appearance", "Lyrics", "Behaviour", "Hotkeys"];
+    property <TextHorizontalAlignment> preview-align: alignment == 0 ? left : (alignment == 2 ? right : center);
+    property <length> preview-current-size: lyrics-size == 0 ? 17px : (lyrics-size == 2 ? 23px : 20px);
+    property <length> preview-side-size: lyrics-size == 0 ? 11px : (lyrics-size == 2 ? 14px : 12px);
+
+    HorizontalLayout {
+        // Sections.
+        Rectangle {
+            width: 200px;
+            VerticalLayout {
+                padding: 18px;
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: "Settings";
+                    color: #ffffff;
+                    font-size: 15px;
+                    font-weight: 650;
+                    height: 36px;
+                    x: 10px;
+                }
+                for name[i] in sections: Rectangle {
+                    height: 40px;
+                    border-radius: 10px;
+                    background: i == section ? #ffffff1a : (nav-touch.has-hover ? #ffffff0a : transparent);
+                    accessible-role: tab;
+                    accessible-label: name;
+                    accessible-item-selected: i == section;
+                    accessible-action-default => {
+                        root.section = i;
+                    }
+                    Text {
+                        x: 12px;
+                        text: name;
+                        color: i == section ? #ffffff : Theme.text-muted;
+                        font-size: 13px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                    nav-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.section = i;
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: #ffffff0f;
+        }
+
+        // The chosen section.
+        Rectangle {
+            horizontal-stretch: 1;
+            if section == 0: VerticalLayout {
+                padding: 24px;
+                spacing: 20px;
+                alignment: start;
+                SettingGroup {
+                    label: "Colours";
+                    Segmented {
+                        label: "Colours";
+                        options: ["Album colours", "Lyra dark"];
+                        selected: colours;
+                        picked(i) => {
+                            root.colours = i;
+                            root.changed("colours", i);
+                        }
+                    }
+                }
+                SettingGroup {
+                    label: "Highlight colour";
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        for swatch[i] in [#8fe0d4, #8ab4ff, #f2b05e, #6fd3b8, #ff8f70]: Rectangle {
+                            width: 32px;
+                            height: 32px;
+                            border-radius: 16px;
+                            background: i == 0 ? @linear-gradient(135deg, #8fe0d4 0%, #f3b27a 50%, #d6a6ff 100%) : swatch;
+                            border-width: 2px;
+                            border-color: i == highlight ? #ffffff : transparent;
+                            accessible-role: button;
+                            accessible-label: ["From the album", "Ice blue", "Amber", "Mint", "Coral"][i];
+                            accessible-checked: i == highlight;
+                            accessible-action-default => {
+                                root.highlight = i;
+                                root.changed("highlight", i);
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.highlight = i;
+                                    root.changed("highlight", i);
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 24px;
+                    alignment: start;
+                    SettingGroup {
+                        label: "Lyrics size";
+                        Segmented {
+                            label: "Lyrics size";
+                            options: ["S", "M", "L"];
+                            selected: lyrics-size;
+                            picked(i) => {
+                                root.lyrics-size = i;
+                                root.changed("size", i);
+                            }
+                        }
+                    }
+                    SettingGroup {
+                        label: "Alignment";
+                        Segmented {
+                            label: "Alignment";
+                            options: ["Left", "Centre", "Right"];
+                            selected: alignment;
+                            picked(i) => {
+                                root.alignment = i;
+                                root.changed("align", i);
+                            }
+                        }
+                    }
+                }
+                SettingGroup {
+                    label: "Card opacity";
+                    Segmented {
+                        label: "Card opacity";
+                        options: ["70%", "85%", "95%", "100%"];
+                        selected: card-opacity;
+                        picked(i) => {
+                            root.card-opacity = i;
+                            root.changed("opacity", i);
+                        }
+                    }
+                }
+                SettingGroup {
+                    label: "Mode";
+                    Segmented {
+                        label: "Mode";
+                        options: ["Compact", "Expanded", "Artwork"];
+                        selected: mode;
+                        picked(i) => {
+                            root.mode = i;
+                            root.changed("mode", i);
+                        }
+                    }
+                }
+            }
+
+            if section == 1: VerticalLayout {
+                padding: 24px;
+                spacing: 20px;
+                alignment: start;
+                SettingGroup {
+                    label: "Lines on screen";
+                    Segmented {
+                        label: "Lines on screen";
+                        options: ["3 lines", "5 lines", "7 lines"];
+                        selected: lines;
+                        picked(i) => {
+                            root.lines = i;
+                            root.changed("lines", i);
+                        }
+                    }
+                }
+                SettingGroup {
+                    label: "Karaoke";
+                    Segmented {
+                        label: "Karaoke";
+                        options: ["Every song", "Word-timed songs only", "Off"];
+                        selected: karaoke;
+                        picked(i) => {
+                            root.karaoke = i;
+                            root.changed("karaoke", i);
+                        }
+                    }
+                }
+                SettingGroup {
+                    label: "Lyrics sources";
+                    Segmented {
+                        label: "Lyrics sources";
+                        options: ["LRCLIB first", "lyrics.ovh first", "LRCLIB only"];
+                        selected: sources;
+                        picked(i) => {
+                            root.sources = i;
+                            root.changed("sources", i);
+                        }
+                    }
+                }
+                Text {
+                    text: "Timing (earlier / later) and loading or searching lyrics are in the tray's Lyrics menu, as they apply to the song playing.";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+
+            if section == 2: VerticalLayout {
+                padding: 24px;
+                spacing: 4px;
+                alignment: start;
+                SettingSwitch {
+                    label: "Snap to edges";
+                    hint: "Drop the card near a screen edge or the centre line and it snaps there.";
+                    on: snap;
+                    toggled(on) => {
+                        root.snap = on;
+                        root.changed("snap", on ? 1 : 0);
+                    }
+                }
+                if has-startup: SettingSwitch {
+                    label: "Run on startup";
+                    hint: "Start Lyra when you log in.";
+                    on: startup;
+                    toggled(on) => {
+                        root.startup = on;
+                        root.changed("startup", on ? 1 : 0);
+                    }
+                }
+                Text {
+                    text: "The card always moves back on screen if a monitor is unplugged.";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+
+            if section == 3: VerticalLayout {
+                padding: 24px;
+                spacing: 0px;
+                alignment: start;
+                for row in hotkeys: HorizontalLayout {
+                    height: 44px;
+                    Text {
+                        text: row.label;
+                        color: Theme.text-strong;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 30px;
+                            width: keys-text.preferred-width + 20px;
+                            border-radius: 8px;
+                            background: #ffffff14;
+                            keys-text := Text {
+                                text: row.keys == "" ? "Not set" : row.keys;
+                                color: row.keys == "" ? Theme.text-muted : #ffffff;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: "Shortcuts are set in settings.json for now.";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Live preview.
+        Rectangle {
+            width: 320px;
+            background: #1a1b20;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                alignment: start;
+                Text {
+                    text: "LIVE PREVIEW";
+                    color: Theme.text-strong;
+                    font-size: 11px;
+                    font-weight: 600;
+                }
+                Rectangle {
+                    height: 220px;
+                    border-radius: 18px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.card;
+                    animate background {
+                        duration: 300ms;
+                    }
+                    VerticalLayout {
+                        padding: 14px;
+                        padding-top: 10px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            height: 26px;
+                            spacing: 7px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: Theme.accent;
+                                }
+                            }
+                            Text {
+                                text: preview-title;
+                                color: Theme.text-strong;
+                                font-size: 11px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: preview-artist;
+                                color: Theme.text-muted;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                        VerticalLayout {
+                            vertical-stretch: 1;
+                            alignment: center;
+                            spacing: 6px;
+                            Text {
+                                text: preview-previous;
+                                color: #ffffff80;
+                                font-size: preview-side-size;
+                                horizontal-alignment: preview-align;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: preview-current;
+                                color: #ffffff;
+                                font-size: preview-current-size;
+                                font-weight: 650;
+                                horizontal-alignment: preview-align;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: preview-next;
+                                color: #ffffff9e;
+                                font-size: preview-side-size;
+                                horizontal-alignment: preview-align;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Rectangle {
+                            height: 3px;
+                            border-radius: 2px;
+                            background: Theme.track;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * 0.42;
+                                height: parent.height;
+                                border-radius: parent.border-radius;
+                                background: Theme.accent;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: "Changes apply to the card at once; there is no Save button.";
+                    color: Theme.text-strong;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

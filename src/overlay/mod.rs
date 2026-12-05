@@ -13,6 +13,7 @@ mod mini;
 mod presenter;
 mod screen;
 mod search;
+mod settings_window;
 mod theme;
 
 pub use mini::{
@@ -21,6 +22,7 @@ pub use mini::{
 };
 pub use presenter::OverlayPresenter;
 pub use search::LyricsSearchWindow;
+pub use settings_window::{SettingChange, SettingsView, SettingsWindowHandle};
 
 /// Grows (or, negative, shrinks) the card's height, e.g. when the number of
 /// lyric lines on screen changes. The geometry watcher saves the new size.
