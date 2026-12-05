@@ -15,7 +15,7 @@ use crate::hotkey::{KeyPress, accelerator};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::playback::PlaybackState;
 use crate::settings::{
-    AppearanceSettings, CARD_OPACITIES, ColourMode, DEFAULT_TOGGLE_HOTKEY, Highlight, HotkeySettings, KaraokeMode, LinesOnScreen, LyricAlign,
+    AppearanceSettings, BehaviourSettings, CARD_OPACITIES, ColourMode, DEFAULT_TOGGLE_HOTKEY, Highlight, HotkeySettings, KaraokeMode, LinesOnScreen, LyricAlign,
     LyricsSize, OverlayMode,
 };
 
@@ -39,6 +39,8 @@ pub enum SettingChange {
     Sources(ProviderOrder),
     Snap(bool),
     ClickThrough(bool),
+    NotifyOnNewSong(bool),
+    ShowOnNewSong(bool),
     RunOnStartup(bool),
 }
 
@@ -53,6 +55,7 @@ pub struct SettingsView<'a> {
     pub hotkeys: &'a HotkeySettings,
     /// Bindings that are set but couldn't be registered.
     pub failed_hotkeys: &'a [String],
+    pub behaviour: &'a BehaviourSettings,
 }
 
 pub struct SettingsWindowHandle {
@@ -141,6 +144,8 @@ impl SettingsWindowHandle {
         w.set_sources(index_of(&ProviderOrder::ALL, view.sources));
         w.set_snap(look.snap_to_edges);
         w.set_click_through(look.click_through);
+        w.set_notify_on_new_song(view.behaviour.notify_on_new_song);
+        w.set_show_on_new_song(view.behaviour.show_on_new_song);
         w.set_has_startup(view.run_on_startup.is_some());
         w.set_startup(view.run_on_startup.unwrap_or(false));
         let rows: Vec<HotkeyRow> = hotkey_rows(view.hotkeys)
@@ -222,6 +227,8 @@ fn decode(key: &str, value: i32) -> Option<SettingChange> {
         "sources" => SettingChange::Sources(pick(&ProviderOrder::ALL, value)?),
         "snap" => SettingChange::Snap(value != 0),
         "clickthrough" => SettingChange::ClickThrough(value != 0),
+        "notify" => SettingChange::NotifyOnNewSong(value != 0),
+        "autoshow" => SettingChange::ShowOnNewSong(value != 0),
         "startup" => SettingChange::RunOnStartup(value != 0),
         _ => return None,
     })

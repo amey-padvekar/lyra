@@ -29,9 +29,12 @@ use crate::overlay::{
 use crate::playback::{PlaybackController, TrackId};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::settings::{
-    AppearanceSettings, HotkeySettings, KaraokeMode, LinesOnScreen, OverlayMode, Settings, SettingsStore,
+    AppearanceSettings, BehaviourSettings, HotkeySettings, KaraokeMode, LinesOnScreen, OverlayMode, Settings, SettingsStore,
     WindowGeometry,
 };
+
+/// How long a card shown for a new song stays before hiding again.
+const NEW_SONG_SHOW_FOR: Duration = Duration::from_secs(8);
 
 /// How to undo click-through, for the card's hint.
 fn unlock_hint(hotkeys: &HotkeySettings) -> String {
@@ -172,7 +175,16 @@ pub fn run() {
     }
     let mut hotkey_settings = settings.hotkeys.clone();
     // What the settings window last showed, so it's only rewritten on change.
-    type SettingsShown = (AppearanceSettings, LinesOnScreen, KaraokeMode, ProviderOrder, Option<bool>, HotkeySettings, Vec<String>);
+    type SettingsShown = (
+        AppearanceSettings,
+        LinesOnScreen,
+        KaraokeMode,
+        ProviderOrder,
+        Option<bool>,
+        HotkeySettings,
+        Vec<String>,
+        BehaviourSettings,
+    );
     let mut settings_shown: Option<SettingsShown> = None;
 
     let search = LyricsSearchWindow::new()
@@ -240,6 +252,13 @@ pub fn run() {
     // One switch per window; both follow the same setting.
     let mut snapping = settings.appearance.snap_to_edges;
     let mut click_through = settings.appearance.click_through;
+    let mut behaviour = settings.behaviour.clone();
+    // The song playing at launch gets no notification or pop-up: the card
+    // is already showing it.
+    let mut launch_track: Option<(String, String)> = None;
+    let mut announced: Option<(String, String)> = None;
+    // When a card shown for a new song hides itself again.
+    let mut auto_hide_at: Option<Instant> = None;
     // Applied on the first frame: before the event loop runs there is no
     // native window to set it on.
     let mut click_through_applied = false;
@@ -259,6 +278,7 @@ pub fn run() {
         // Settings window changes: those the tray also offers become the same
         // requests; the appearance-only ones are applied here.
         let mut look_changed = false;
+        let mut behaviour_changed = false;
         for change in setting_rx.try_iter() {
             match change {
                 SettingChange::Colours(m) => requests.colours = Some(m),
@@ -268,6 +288,14 @@ pub fn run() {
                 SettingChange::Sources(o) => requests.lyrics_order = Some(o),
                 SettingChange::Snap(on) => requests.toggle_snapping |= on != snapping,
                 SettingChange::ClickThrough(on) => requests.toggle_click_through |= on != click_through,
+                SettingChange::NotifyOnNewSong(on) => {
+                    behaviour.notify_on_new_song = on;
+                    behaviour_changed = true;
+                }
+                SettingChange::ShowOnNewSong(on) => {
+                    behaviour.show_on_new_song = on;
+                    behaviour_changed = true;
+                }
                 SettingChange::Hotkey(row, keys) => {
                     let Some(slot) = hotkey_settings.slot(row) else {
                         continue;
@@ -309,6 +337,14 @@ pub fn run() {
                 }
             }
         }
+        if behaviour_changed {
+            let saved = behaviour.clone();
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.behaviour = saved)
+            {
+                crate::log!("could not save behaviour settings: {e}");
+            }
+        }
         if look_changed {
             presenter.set_look(&look);
             mini_presenter.set_look(&look);
@@ -336,6 +372,7 @@ pub fn run() {
                 run_on_startup: system.run_on_startup(),
                 hotkeys: &hotkey_settings,
                 failed_hotkeys: &failed_hotkeys,
+                behaviour: &behaviour,
             });
         }
         if requests.quit {
@@ -346,6 +383,8 @@ pub fn run() {
             return;
         }
         if requests.toggle_overlay {
+            // The user took over: don't hide it on them later.
+            auto_hide_at = None;
             let window = ui.window();
             let toggled = if window.is_visible() {
                 window.hide()
@@ -391,6 +430,18 @@ pub fn run() {
 
         while let Ok(np) = np_rx.try_recv() {
             if let Some(track_id) = playback.on_now_playing(np) {
+                let song = (track_id.0.clone(), track_id.1.clone());
+                if launch_track.is_none() {
+                    launch_track = Some(song);
+                } else if behaviour.show_on_new_song
+                    && !ui.window().is_visible()
+                    && !mini_player_is_visible(&mini_weak)
+                {
+                    match ui.window().show() {
+                        Ok(()) => auto_hide_at = Some(Instant::now() + NEW_SONG_SHOW_FOR),
+                        Err(e) => crate::log!("could not show the card for a new song: {e}"),
+                    }
+                }
                 let _ = lyrics_req_tx.send(LyricsRequest {
                     track: track_id,
                     order: provider_order,
@@ -412,7 +463,27 @@ pub fn run() {
         }
 
         while let Ok((track_id, lines)) = lyrics_res_rx.try_recv() {
-            playback.on_lyrics(&track_id, lines);
+            let status = crate::notify::lyrics_status(&lines);
+            let applied = playback.on_lyrics(&track_id, lines);
+            let song = (track_id.0.clone(), track_id.1.clone());
+            if applied
+                && behaviour.notify_on_new_song
+                && launch_track.as_ref() != Some(&song)
+                && announced.as_ref() != Some(&song)
+            {
+                crate::notify::new_song(&track_id.0, &track_id.1, status);
+                announced = Some(song);
+            }
+        }
+        if let Some(at) = auto_hide_at
+            && Instant::now() >= at
+        {
+            auto_hide_at = None;
+            if ui.window().is_visible()
+                && let Err(e) = ui.window().hide()
+            {
+                crate::log!("could not hide the card again: {e}");
+            }
         }
 
         let now = Instant::now();
@@ -643,6 +714,7 @@ pub fn run() {
                 startup,
                 hotkey_settings.clone(),
                 failed_hotkeys.clone(),
+                behaviour.clone(),
             );
             if settings_shown.as_ref() != Some(&shown) {
                 window.sync(&SettingsView {
@@ -653,6 +725,7 @@ pub fn run() {
                     run_on_startup: startup,
                     hotkeys: &hotkey_settings,
                     failed_hotkeys: &failed_hotkeys,
+                    behaviour: &behaviour,
                 });
                 settings_shown = Some(shown);
             }

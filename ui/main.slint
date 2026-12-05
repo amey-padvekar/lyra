@@ -1938,6 +1938,8 @@ export component SettingsWindow inherits Window {
     in-out property <int> sources;
     in-out property <bool> snap: true;
     in-out property <bool> click-through;
+    in-out property <bool> notify-on-new-song;
+    in-out property <bool> show-on-new-song;
     in property <bool> has-startup;
     in-out property <bool> startup;
     in property <[HotkeyRow]> hotkeys;
@@ -2208,6 +2210,24 @@ export component SettingsWindow inherits Window {
                     toggled(on) => {
                         root.snap = on;
                         root.changed("snap", on ? 1 : 0);
+                    }
+                }
+                SettingSwitch {
+                    label: "Notify on a new song";
+                    hint: "A system notification with the song, and whether Lyra found its lyrics.";
+                    on: notify-on-new-song;
+                    toggled(on) => {
+                        root.notify-on-new-song = on;
+                        root.changed("notify", on ? 1 : 0);
+                    }
+                }
+                SettingSwitch {
+                    label: "Show the card on a new song";
+                    hint: "A hidden card comes up for the song's first few seconds, then hides again.";
+                    on: show-on-new-song;
+                    toggled(on) => {
+                        root.show-on-new-song = on;
+                        root.changed("autoshow", on ? 1 : 0);
                     }
                 }
                 SettingSwitch {

@@ -24,6 +24,9 @@ ureq = { version = "2", features = ["json"] }
 # tree through other crates.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 base64 = "0.22"
+# New-song notifications: D-Bus on Linux, the notification centre on macOS,
+# toast notifications on Windows.
+notify-rust = "4"
 # Native "open file" dialog for loading .lrc files. GTK 3 on Linux (already
 # required by tray-icon there) instead of the default xdg-portal backend,
 # which would pull in an async runtime.

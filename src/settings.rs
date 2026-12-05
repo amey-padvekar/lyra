@@ -38,6 +38,17 @@ pub struct Settings {
     pub media: MediaSettings,
     pub lyrics: LyricsSettings,
     pub appearance: AppearanceSettings,
+    pub behaviour: BehaviourSettings,
+}
+
+/// What Lyra does by itself when the song changes. Both off by default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BehaviourSettings {
+    /// A system notification with the song and whether lyrics were found.
+    pub notify_on_new_song: bool,
+    /// A hidden card comes up for the song's first seconds, then hides.
+    pub show_on_new_song: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
