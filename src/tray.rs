@@ -23,6 +23,7 @@ const KARAOKE_PREFIX: &str = "lyra.karaoke:";
 const COLOURS_PREFIX: &str = "lyra.colours:";
 /// Followed by the mode's index in `OverlayMode::ALL`.
 const MODE_PREFIX: &str = "lyra.mode:";
+const SNAP_ID: &str = "lyra.snap";
 const LYRICS_EARLIER_ID: &str = "lyra.lyrics-earlier";
 const LYRICS_LATER_ID: &str = "lyra.lyrics-later";
 const LYRICS_RESET_ID: &str = "lyra.lyrics-reset";
@@ -51,6 +52,7 @@ pub enum TrayCommand {
     Karaoke(KaraokeMode),
     Colours(ColourMode),
     Mode(OverlayMode),
+    ToggleSnapping,
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -73,6 +75,7 @@ pub struct Tray {
     colour_items: Vec<CheckMenuItem>,
     /// One check item per `OverlayMode::ALL` entry.
     mode_items: Vec<CheckMenuItem>,
+    snap_item: CheckMenuItem,
     /// "Run on startup", present only where the platform supports it.
     startup_item: Option<CheckMenuItem>,
 }
@@ -91,6 +94,7 @@ impl Tray {
             karaoke,
             colours,
             mode,
+            snap_to_edges,
         } = choices;
         // Disabled until a platform reports more than nothing to choose from.
         let sources_menu = Submenu::new("Source", false);
@@ -163,6 +167,8 @@ impl Tray {
         for item in &mode_items {
             mode_menu.append(item)?;
         }
+        let snap_item = CheckMenuItem::with_id(SNAP_ID, "Snap to edges", true, snap_to_edges, None);
+        mode_menu.append_items(&[&PredefinedMenuItem::separator(), &snap_item])?;
 
         let menu = Menu::new();
         menu.append_items(&[
@@ -194,8 +200,14 @@ impl Tray {
             karaoke_items,
             colour_items,
             mode_items,
+            snap_item,
             startup_item,
         })
+    }
+
+    /// Sets the "Snap to edges" check.
+    pub fn set_snapping(&self, on: bool) {
+        self.snap_item.set_checked(on);
     }
 
     /// Moves the check mark in "Mode" to `mode`.
@@ -313,6 +325,7 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         STARTUP_ID => Some(TrayCommand::ToggleRunOnStartup),
         LYRICS_LOAD_ID => Some(TrayCommand::LoadLyricsFile),
         LYRICS_SEARCH_ID => Some(TrayCommand::SearchLyrics),
+        SNAP_ID => Some(TrayCommand::ToggleSnapping),
         LYRICS_EARLIER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Earlier)),
         LYRICS_LATER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Later)),
         LYRICS_RESET_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Reset)),
@@ -395,6 +408,7 @@ mod tests {
         assert_eq!(command_for("lyra.karaoke:2"), Some(TrayCommand::Karaoke(KaraokeMode::Off)));
         assert_eq!(command_for("lyra.colours:1"), Some(TrayCommand::Colours(ColourMode::LyraDark)));
         assert_eq!(command_for("lyra.mode:2"), Some(TrayCommand::Mode(OverlayMode::Artwork)));
+        assert_eq!(command_for(SNAP_ID), Some(TrayCommand::ToggleSnapping));
         assert_eq!(
             command_for(LYRICS_RESET_ID),
             Some(TrayCommand::LyricsTiming(OffsetChange::Reset))

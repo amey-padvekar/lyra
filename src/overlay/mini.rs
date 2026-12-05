@@ -3,6 +3,7 @@
 //! from the tray or a hotkey; remembers its own position separately from the
 //! lyrics card.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use slint::ComponentHandle;
@@ -26,6 +27,8 @@ const DEFAULT_GEOMETRY: WindowGeometry = WindowGeometry {
 pub struct MiniPlayerWindow {
     window: MiniPlayer,
     _geometry_watcher: geometry::GeometryWatch,
+    snapping: Rc<Cell<bool>>,
+    _screen_watcher: slint::Timer,
 }
 
 impl MiniPlayerWindow {
@@ -58,10 +61,27 @@ impl MiniPlayerWindow {
             &mut s.mini_player_window
         });
 
+        let morph_timer = Rc::new(slint::Timer::default());
+        let snapping = Rc::new(Cell::new(true));
+        {
+            let weak = window.as_weak();
+            let timer = morph_timer.clone();
+            let snapping = snapping.clone();
+            window.on_drag_ended(move || geometry::snap_after_drag(&weak, snapping.get(), &timer));
+        }
+        let screen_watcher = geometry::watch_screens(window.as_weak(), morph_timer);
+
         Ok(Self {
             window,
             _geometry_watcher: watcher,
+            snapping,
+            _screen_watcher: screen_watcher,
         })
+    }
+
+    /// The switch for snapping to screen edges, to flip from the frame loop.
+    pub fn snapping(&self) -> Rc<Cell<bool>> {
+        self.snapping.clone()
     }
 
     pub fn as_weak(&self) -> slint::Weak<MiniPlayer> {

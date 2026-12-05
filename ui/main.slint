@@ -449,6 +449,9 @@ export component MainWindow inherits Window {
     in property <bool> can-seek;
 
     callback drag-window(length, length);
+    // The pointer let go of the window after pressing on it, e.g. at the end
+    // of a drag; Rust snaps the window to a nearby edge.
+    callback drag-ended();
     callback toggle-play-pause();
     callback skip-next();
     callback skip-previous();
@@ -508,6 +511,11 @@ export component MainWindow inherits Window {
             reject
         }
         mouse-cursor: default;
+        changed pressed => {
+            if (!self.pressed) {
+                root.drag-ended();
+            }
+        }
         moved => {
             if (drag-area.pressed) {
                 root.drag-window(drag-area.mouse-x - drag-area.pressed-x, drag-area.mouse-y - drag-area.pressed-y);
@@ -1161,6 +1169,9 @@ export component MiniPlayer inherits Window {
     in property <string> volume-label;
 
     callback drag-window(length, length);
+    // The pointer let go of the window after pressing on it, e.g. at the end
+    // of a drag; Rust snaps the window to a nearby edge.
+    callback drag-ended();
     callback toggle-play-pause();
     callback skip-next();
     callback skip-previous();
@@ -1190,6 +1201,11 @@ export component MiniPlayer inherits Window {
     // stays true over the buttons.
     drag-area := TouchArea {
         mouse-cursor: default;
+        changed pressed => {
+            if (!self.pressed) {
+                root.drag-ended();
+            }
+        }
         moved => {
             if (drag-area.pressed) {
                 root.drag-window(drag-area.mouse-x - drag-area.pressed-x, drag-area.mouse-y - drag-area.pressed-y);

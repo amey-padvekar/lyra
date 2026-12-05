@@ -13,7 +13,10 @@ directories = "5"
 global-hotkey = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-slint = "1"
+# `unstable-winit-030`: the winit window behind each Slint window, for the
+# monitor list (keep-on-screen and snapping). Its API may change between
+# Slint releases; Cargo.lock pins the version.
+slint = { version = "1", features = ["unstable-winit-030"] }
 thiserror = "1"
 ureq = { version = "2", features = ["json"] }
 # Album covers: decoding (JPEG and PNG are what players send) and the

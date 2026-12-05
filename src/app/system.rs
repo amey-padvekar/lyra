@@ -40,6 +40,8 @@ pub struct SystemRequests {
     pub mode: Option<OverlayMode>,
     /// The cycle-mode hotkey was pressed.
     pub cycle_mode: bool,
+    /// "Snap to edges" was clicked in the tray.
+    pub toggle_snapping: bool,
     /// A line count picked from the tray.
     pub lines_on_screen: Option<LinesOnScreen>,
 }
@@ -95,6 +97,16 @@ impl SystemEvents {
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         let _ = mode;
+    }
+
+    /// Sets the tray's "Snap to edges" check.
+    pub fn show_snapping(&self, on: bool) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_snapping(on);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = on;
     }
 
     /// Moves the tray's "Mode" check to `mode`.
@@ -228,6 +240,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             TrayCommand::Karaoke(mode) => requests.karaoke = Some(mode),
             TrayCommand::Colours(mode) => requests.colours = Some(mode),
             TrayCommand::Mode(mode) => requests.mode = Some(mode),
+            TrayCommand::ToggleSnapping => requests.toggle_snapping = true,
             TrayCommand::LinesOnScreen(lines) => requests.lines_on_screen = Some(lines),
         }
     }

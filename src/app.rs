@@ -205,6 +205,14 @@ pub fn run() {
 
     let timer = slint::Timer::default();
     let mode_overlay = overlay.clone();
+    // One switch per window; both follow the same setting.
+    let mut snapping = settings.appearance.snap_to_edges;
+    let snap_switches: Vec<Rc<Cell<bool>>> = std::iter::once(overlay.snapping())
+        .chain(mini.as_ref().map(MiniPlayerWindow::snapping))
+        .collect();
+    for switch in &snap_switches {
+        switch.set(snapping);
+    }
     timer.start(slint::TimerMode::Repeated, FRAME_INTERVAL, move || {
         let Some(ui) = weak.upgrade() else {
             return;
@@ -353,6 +361,20 @@ pub fn run() {
                 }
                 Ok(None) => crate::log!("lyrics: {} holds no lyrics, ignored", path.display()),
                 Err(e) => crate::log!("lyrics: could not load {}: {e}", path.display()),
+            }
+        }
+
+        if requests.toggle_snapping {
+            snapping = !snapping;
+            crate::log!("windows: snap to edges {snapping}");
+            for switch in &snap_switches {
+                switch.set(snapping);
+            }
+            system.show_snapping(snapping);
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.appearance.snap_to_edges = snapping)
+            {
+                crate::log!("could not save the snapping setting: {e}");
             }
         }
 

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::rc::Rc;
 #[cfg(target_os = "macos")]
 use std::time::Duration;
@@ -50,8 +51,12 @@ pub struct OverlayWindow {
     window: MainWindow,
     /// Saves the card's geometry into the current mode's slot.
     geometry_watcher: geometry::GeometryWatch,
-    /// Steps the window through a mode change's resize.
+    /// Steps the window through a mode change's resize, or a snap.
     morph_timer: Rc<slint::Timer>,
+    /// Whether a drag that ends near a screen edge snaps to it.
+    snapping: Rc<Cell<bool>>,
+    /// Moves the card back on screen when monitors change.
+    _screen_watcher: slint::Timer,
 }
 
 impl OverlayWindow {
@@ -96,11 +101,28 @@ impl OverlayWindow {
 
         let watcher = geometry::watch(window.as_weak(), restored, store, slot_for(mode));
 
+        let morph_timer = Rc::new(slint::Timer::default());
+        let snapping = Rc::new(Cell::new(true));
+        {
+            let weak = window.as_weak();
+            let timer = morph_timer.clone();
+            let snapping = snapping.clone();
+            window.on_drag_ended(move || geometry::snap_after_drag(&weak, snapping.get(), &timer));
+        }
+        let screen_watcher = geometry::watch_screens(window.as_weak(), morph_timer.clone());
+
         Ok(Self {
             window,
             geometry_watcher: watcher,
-            morph_timer: Rc::new(slint::Timer::default()),
+            morph_timer,
+            snapping,
+            _screen_watcher: screen_watcher,
         })
+    }
+
+    /// The switch for snapping to screen edges, to flip from the frame loop.
+    pub fn snapping(&self) -> Rc<Cell<bool>> {
+        self.snapping.clone()
     }
 
     /// Switches the card's layout, morphing the window to the new mode's
@@ -111,6 +133,7 @@ impl OverlayWindow {
             let (width, height) = mode.default_size();
             geometry::centred_on(geometry::current(self.window.window()), width, height)
         });
+        let target = screen::keep_inside(target, &screen::screens(self.window.window()));
         self.window.set_mode(mode_index(mode));
         geometry::morph(self.window.as_weak(), target, &self.morph_timer);
         self.geometry_watcher.retarget(slot_for(mode), saved);

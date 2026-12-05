@@ -194,6 +194,52 @@ fn morph_step(from: WindowGeometry, to: WindowGeometry, t: f32) -> WindowGeometr
     }
 }
 
+/// After a drag: morphs the window to a nearby screen edge or centre line,
+/// if it was dropped close to one and `snapping` is on.
+pub fn snap_after_drag<C: ComponentHandle + 'static>(component: &slint::Weak<C>, snapping: bool, timer: &Rc<slint::Timer>) {
+    if !snapping {
+        return;
+    }
+    let Some(window) = component.upgrade() else {
+        return;
+    };
+    let screens = super::screen::screens(window.window());
+    if let Some(target) = super::screen::snap(current(window.window()), &screens) {
+        morph(component.clone(), target, timer);
+    }
+}
+
+/// Every two seconds, checks whether the monitor layout changed (or is
+/// known for the first time), and if the window is now off-screen, morphs
+/// it back on. Keep the timer.
+pub fn watch_screens<C: ComponentHandle + 'static>(component: slint::Weak<C>, timer: Rc<slint::Timer>) -> slint::Timer {
+    let last = RefCell::new(Vec::new());
+    let watcher = slint::Timer::default();
+    watcher.start(slint::TimerMode::Repeated, Duration::from_secs(2), move || {
+        let Some(window) = component.upgrade() else {
+            return;
+        };
+        if !window.window().is_visible() {
+            return;
+        }
+        let screens = super::screen::screens(window.window());
+        if screens.is_empty() || *last.borrow() == screens {
+            return;
+        }
+        // The first reading counts too: right after launch the native
+        // window may not exist yet, so `ensure_on_screen` can't see the
+        // monitors, and this is the first chance to check.
+        *last.borrow_mut() = screens.clone();
+        let now = current(window.window());
+        let fixed = super::screen::keep_inside(now, &screens);
+        if fixed != now {
+            crate::log!("screens changed; moving the window back on screen");
+            morph(component.clone(), fixed, &timer);
+        }
+    });
+    watcher
+}
+
 /// Keeps a resized window centred on where it was.
 pub fn centred_on(around: WindowGeometry, width: f32, height: f32) -> WindowGeometry {
     WindowGeometry {

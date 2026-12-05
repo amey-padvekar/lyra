@@ -89,6 +89,7 @@ pub struct MenuChoices {
     pub karaoke: KaraokeMode,
     pub colours: ColourMode,
     pub mode: OverlayMode,
+    pub snap_to_edges: bool,
 }
 
 impl Settings {
@@ -99,17 +100,35 @@ impl Settings {
             karaoke: self.lyrics.karaoke,
             colours: self.appearance.colours,
             mode: self.appearance.mode,
+            snap_to_edges: self.appearance.snap_to_edges,
         }
     }
 }
 
 /// Window colours.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearanceSettings {
     pub colours: ColourMode,
     /// Which layout the card uses.
     pub mode: OverlayMode,
+    /// Whether a window dropped near a screen edge snaps to it.
+    #[serde(default = "yes")]
+    pub snap_to_edges: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self {
+            colours: ColourMode::default(),
+            mode: OverlayMode::default(),
+            snap_to_edges: true,
+        }
+    }
 }
 
 /// The card's layouts. Each keeps its own size and position.
@@ -477,6 +496,15 @@ mod tests {
         assert_eq!(settings.window, None);
         let json = serde_json::to_string(&settings.appearance).unwrap();
         assert!(json.contains("\"mode\":\"expanded\""), "{json}");
+    }
+
+
+    #[test]
+    fn snapping_defaults_on_for_older_settings_files() {
+        let settings: Settings = serde_json::from_str(r#"{"appearance":{"colours":"lyra_dark"}}"#).unwrap();
+        assert!(settings.appearance.snap_to_edges);
+        assert_eq!(settings.appearance.colours, ColourMode::LyraDark);
+        assert!(Settings::default().appearance.snap_to_edges);
     }
 
 }
