@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::media::MediaCommand;
-use crate::settings::{SettingsStore, WindowGeometry};
+use crate::settings::{OverlayMode, SettingsStore, WindowGeometry};
 
 slint::include_modules!();
 
@@ -29,10 +29,27 @@ pub fn grow_overlay_height(weak: &slint::Weak<MainWindow>, dy: f32) {
     }
 }
 
+/// `mode` in `MainWindow` (main.slint).
+fn mode_index(mode: OverlayMode) -> i32 {
+    match mode {
+        OverlayMode::Compact => 0,
+        OverlayMode::Expanded => 1,
+        OverlayMode::Artwork => 2,
+    }
+}
+
+fn slot_for(mode: OverlayMode) -> geometry::GeometrySlot {
+    match mode {
+        OverlayMode::Compact => |s| &mut s.compact_window,
+        OverlayMode::Expanded => |s| &mut s.window,
+        OverlayMode::Artwork => |s| &mut s.artwork_window,
+    }
+}
+
 pub struct OverlayWindow {
     window: MainWindow,
-    /// Held purely to keep it alive — a dropped `Timer` stops firing.
-    _geometry_watcher: slint::Timer,
+    /// Saves the card's geometry into the current mode's slot.
+    geometry_watcher: geometry::GeometryWatch,
 }
 
 impl OverlayWindow {
@@ -40,11 +57,22 @@ impl OverlayWindow {
     /// geometry changes get written back. Without a store the window still
     /// works, it just won't remember where it was.
     pub fn new(
+        mode: OverlayMode,
         restored: Option<WindowGeometry>,
         store: Option<SettingsStore>,
     ) -> Result<Self, slint::PlatformError> {
         let window = MainWindow::new()?;
-        geometry::restore(window.window(), restored);
+        window.set_mode(mode_index(mode));
+        match restored {
+            Some(_) => geometry::restore(window.window(), restored),
+            // The expanded card has always opened at its preferred size;
+            // the other modes need theirs set.
+            None if mode != OverlayMode::Expanded => {
+                let (width, height) = mode.default_size();
+                window.window().set_size(slint::LogicalSize::new(width, height));
+            }
+            None => {}
+        }
 
         let weak = window.as_weak();
         window.on_drag_window(move |dx, dy| {
@@ -64,12 +92,28 @@ impl OverlayWindow {
             }
         });
 
-        let watcher = geometry::watch(window.as_weak(), restored, store, |s| &mut s.window);
+        let watcher = geometry::watch(window.as_weak(), restored, store, slot_for(mode));
 
         Ok(Self {
             window,
-            _geometry_watcher: watcher,
+            geometry_watcher: watcher,
         })
+    }
+
+    /// Switches the card's layout. `saved` is the new mode's remembered
+    /// geometry; without one the card keeps its position and takes the
+    /// mode's default size.
+    pub fn set_mode(&self, mode: OverlayMode, saved: Option<WindowGeometry>) {
+        let window = self.window.window();
+        self.window.set_mode(mode_index(mode));
+        match saved {
+            Some(geometry) => geometry::restore(window, Some(geometry)),
+            None => {
+                let (width, height) = mode.default_size();
+                window.set_size(slint::LogicalSize::new(width, height));
+            }
+        }
+        self.geometry_watcher.retarget(slot_for(mode), saved);
     }
 
     /// The "Load .lrc file" button under a lyrics notice.

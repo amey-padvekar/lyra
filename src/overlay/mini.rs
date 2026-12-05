@@ -25,7 +25,7 @@ const DEFAULT_GEOMETRY: WindowGeometry = WindowGeometry {
 
 pub struct MiniPlayerWindow {
     window: MiniPlayer,
-    _geometry_watcher: slint::Timer,
+    _geometry_watcher: geometry::GeometryWatch,
 }
 
 impl MiniPlayerWindow {

@@ -30,6 +30,10 @@ pub struct Settings {
     pub window: Option<WindowGeometry>,
     /// The mini-player's own position and size.
     pub mini_player_window: Option<WindowGeometry>,
+    /// The card's geometry in compact and artwork modes (`window` is the
+    /// expanded card's, as it always was).
+    pub compact_window: Option<WindowGeometry>,
+    pub artwork_window: Option<WindowGeometry>,
     pub hotkeys: HotkeySettings,
     pub media: MediaSettings,
     pub lyrics: LyricsSettings,
@@ -84,6 +88,7 @@ pub struct MenuChoices {
     pub lines_on_screen: LinesOnScreen,
     pub karaoke: KaraokeMode,
     pub colours: ColourMode,
+    pub mode: OverlayMode,
 }
 
 impl Settings {
@@ -93,6 +98,7 @@ impl Settings {
             lines_on_screen: self.lyrics.lines_on_screen,
             karaoke: self.lyrics.karaoke,
             colours: self.appearance.colours,
+            mode: self.appearance.mode,
         }
     }
 }
@@ -102,6 +108,60 @@ impl Settings {
 #[serde(default)]
 pub struct AppearanceSettings {
     pub colours: ColourMode,
+    /// Which layout the card uses.
+    pub mode: OverlayMode,
+}
+
+/// The card's layouts. Each keeps its own size and position.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayMode {
+    /// The current line only, like a subtitle strip.
+    Compact,
+    /// The full card: previous / current / next, track info, transport.
+    #[default]
+    Expanded,
+    /// The cover beside left-aligned lyrics.
+    Artwork,
+}
+
+impl OverlayMode {
+    pub const ALL: [OverlayMode; 3] = [OverlayMode::Compact, OverlayMode::Expanded, OverlayMode::Artwork];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            OverlayMode::Compact => "Compact",
+            OverlayMode::Expanded => "Expanded",
+            OverlayMode::Artwork => "Artwork",
+        }
+    }
+
+    /// The mode after this one, for the cycle hotkey.
+    pub fn next(self) -> Self {
+        match self {
+            OverlayMode::Compact => OverlayMode::Expanded,
+            OverlayMode::Expanded => OverlayMode::Artwork,
+            OverlayMode::Artwork => OverlayMode::Compact,
+        }
+    }
+
+    /// Size (logical px) the first time a mode is used.
+    pub fn default_size(self) -> (f32, f32) {
+        match self {
+            OverlayMode::Compact => (520.0, 64.0),
+            OverlayMode::Expanded => (440.0, 280.0),
+            OverlayMode::Artwork => (520.0, 200.0),
+        }
+    }
+
+    /// This mode's saved geometry in `settings`.
+    pub fn geometry(self, settings: &mut Settings) -> &mut Option<WindowGeometry> {
+        match self {
+            OverlayMode::Compact => &mut settings.compact_window,
+            OverlayMode::Expanded => &mut settings.window,
+            OverlayMode::Artwork => &mut settings.artwork_window,
+        }
+    }
 }
 
 /// Where the card's colours come from.
@@ -208,6 +268,9 @@ pub struct HotkeySettings {
     /// Lyrics timing for the playing song, ±0.5 s per press.
     pub lyrics_earlier: String,
     pub lyrics_later: String,
+    /// Compact → expanded → artwork. Opt-in: the obvious Ctrl+Shift+M is
+    /// already Chrome's profile switcher on Windows and Slack's.
+    pub cycle_mode: String,
 }
 
 impl Default for HotkeySettings {
@@ -222,6 +285,7 @@ impl Default for HotkeySettings {
             volume_down: String::new(),
             lyrics_earlier: String::new(),
             lyrics_later: String::new(),
+            cycle_mode: String::new(),
         }
     }
 }
@@ -393,4 +457,26 @@ mod tests {
             .unwrap();
         assert_eq!(store.load().window, None);
     }
+
+    #[test]
+    fn modes_cycle_and_each_keeps_its_own_geometry() {
+        let mut mode = OverlayMode::default();
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            seen.push(mode);
+            mode = mode.next();
+        }
+        assert_eq!(mode, OverlayMode::default());
+        assert_eq!(seen.len(), 3);
+        assert!(OverlayMode::ALL.iter().all(|m| seen.contains(m)));
+
+        let mut settings = Settings::default();
+        let geometry = WindowGeometry { x: 1.0, y: 2.0, width: 520.0, height: 64.0 };
+        *OverlayMode::Compact.geometry(&mut settings) = Some(geometry);
+        assert_eq!(settings.compact_window, Some(geometry));
+        assert_eq!(settings.window, None);
+        let json = serde_json::to_string(&settings.appearance).unwrap();
+        assert!(json.contains("\"mode\":\"expanded\""), "{json}");
+    }
+
 }

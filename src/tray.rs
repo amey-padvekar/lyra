@@ -10,7 +10,7 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::MediaSource;
 use crate::playback::{OFFSET_STEP_MS, OffsetChange};
-use crate::settings::{ColourMode, KaraokeMode, LinesOnScreen, MenuChoices};
+use crate::settings::{ColourMode, KaraokeMode, LinesOnScreen, MenuChoices, OverlayMode};
 
 const SHOW_HIDE_ID: &str = "lyra.show-hide";
 const MINI_PLAYER_ID: &str = "lyra.mini-player";
@@ -21,6 +21,8 @@ const LYRICS_SEARCH_ID: &str = "lyra.lyrics-search";
 const KARAOKE_PREFIX: &str = "lyra.karaoke:";
 /// Followed by the mode's index in `ColourMode::ALL`.
 const COLOURS_PREFIX: &str = "lyra.colours:";
+/// Followed by the mode's index in `OverlayMode::ALL`.
+const MODE_PREFIX: &str = "lyra.mode:";
 const LYRICS_EARLIER_ID: &str = "lyra.lyrics-earlier";
 const LYRICS_LATER_ID: &str = "lyra.lyrics-later";
 const LYRICS_RESET_ID: &str = "lyra.lyrics-reset";
@@ -48,6 +50,7 @@ pub enum TrayCommand {
     SearchLyrics,
     Karaoke(KaraokeMode),
     Colours(ColourMode),
+    Mode(OverlayMode),
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -68,6 +71,8 @@ pub struct Tray {
     karaoke_items: Vec<CheckMenuItem>,
     /// One check item per `ColourMode::ALL` entry.
     colour_items: Vec<CheckMenuItem>,
+    /// One check item per `OverlayMode::ALL` entry.
+    mode_items: Vec<CheckMenuItem>,
     /// "Run on startup", present only where the platform supports it.
     startup_item: Option<CheckMenuItem>,
 }
@@ -85,6 +90,7 @@ impl Tray {
             lines_on_screen: lines,
             karaoke,
             colours,
+            mode,
         } = choices;
         // Disabled until a platform reports more than nothing to choose from.
         let sources_menu = Submenu::new("Source", false);
@@ -148,10 +154,21 @@ impl Tray {
             colours_menu.append(item)?;
         }
 
+        let mode_items: Vec<CheckMenuItem> = OverlayMode::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, m)| CheckMenuItem::with_id(format!("{MODE_PREFIX}{i}"), m.label(), true, *m == mode, None))
+            .collect();
+        let mode_menu = Submenu::new("Mode", true);
+        for item in &mode_items {
+            mode_menu.append(item)?;
+        }
+
         let menu = Menu::new();
         menu.append_items(&[
             &MenuItem::with_id(SHOW_HIDE_ID, "Show / hide lyrics", true, None),
             &MenuItem::with_id(MINI_PLAYER_ID, "Mini player", true, None),
+            &mode_menu,
             &sources_menu,
             &lyrics_menu,
             &colours_menu,
@@ -176,8 +193,16 @@ impl Tray {
             lines_items,
             karaoke_items,
             colour_items,
+            mode_items,
             startup_item,
         })
+    }
+
+    /// Moves the check mark in "Mode" to `mode`.
+    pub fn set_mode(&self, mode: OverlayMode) {
+        for (item, m) in self.mode_items.iter().zip(OverlayMode::ALL) {
+            item.set_checked(m == mode);
+        }
     }
 
     /// Moves the check mark in "Colours" to `mode`.
@@ -293,6 +318,10 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         LYRICS_RESET_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Reset)),
         SOURCE_AUTO_ID => Some(TrayCommand::SelectSource(None)),
         _ => {
+            if let Some(index) = id.strip_prefix(MODE_PREFIX) {
+                let mode = index.parse::<usize>().ok().and_then(|i| OverlayMode::ALL.get(i));
+                return mode.map(|m| TrayCommand::Mode(*m));
+            }
             if let Some(index) = id.strip_prefix(COLOURS_PREFIX) {
                 let mode = index.parse::<usize>().ok().and_then(|i| ColourMode::ALL.get(i));
                 return mode.map(|m| TrayCommand::Colours(*m));
@@ -365,6 +394,7 @@ mod tests {
         assert_eq!(command_for(STARTUP_ID), Some(TrayCommand::ToggleRunOnStartup));
         assert_eq!(command_for("lyra.karaoke:2"), Some(TrayCommand::Karaoke(KaraokeMode::Off)));
         assert_eq!(command_for("lyra.colours:1"), Some(TrayCommand::Colours(ColourMode::LyraDark)));
+        assert_eq!(command_for("lyra.mode:2"), Some(TrayCommand::Mode(OverlayMode::Artwork)));
         assert_eq!(
             command_for(LYRICS_RESET_ID),
             Some(TrayCommand::LyricsTiming(OffsetChange::Reset))

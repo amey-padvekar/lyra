@@ -6,7 +6,7 @@ use crate::hotkey::{HotkeyAction, HotkeyManager};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::media::{MediaCommand, MediaSource};
 use crate::playback::OffsetChange;
-use crate::settings::{ColourMode, HotkeySettings, KaraokeMode, LinesOnScreen, MenuChoices};
+use crate::settings::{ColourMode, HotkeySettings, KaraokeMode, LinesOnScreen, MenuChoices, OverlayMode};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use crate::tray::{Tray, TrayCommand};
 
@@ -36,6 +36,10 @@ pub struct SystemRequests {
     pub karaoke: Option<KaraokeMode>,
     /// A colour mode picked from the tray.
     pub colours: Option<ColourMode>,
+    /// A card layout picked from the tray.
+    pub mode: Option<OverlayMode>,
+    /// The cycle-mode hotkey was pressed.
+    pub cycle_mode: bool,
     /// A line count picked from the tray.
     pub lines_on_screen: Option<LinesOnScreen>,
 }
@@ -77,6 +81,7 @@ impl SystemEvents {
                 }
                 HotkeyAction::Media(command) => requests.media_commands.push(command),
                 HotkeyAction::LyricsTiming(change) => requests.lyrics_timing.push(change),
+                HotkeyAction::CycleMode => requests.cycle_mode = true,
             }
         }
         requests
@@ -87,6 +92,16 @@ impl SystemEvents {
         #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
         if let Some(tray) = &self.tray {
             tray.set_karaoke(mode);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = mode;
+    }
+
+    /// Moves the tray's "Mode" check to `mode`.
+    pub fn show_mode(&self, mode: OverlayMode) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_mode(mode);
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         let _ = mode;
@@ -212,6 +227,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             TrayCommand::SearchLyrics => requests.search_lyrics = true,
             TrayCommand::Karaoke(mode) => requests.karaoke = Some(mode),
             TrayCommand::Colours(mode) => requests.colours = Some(mode),
+            TrayCommand::Mode(mode) => requests.mode = Some(mode),
             TrayCommand::LinesOnScreen(lines) => requests.lines_on_screen = Some(lines),
         }
     }

@@ -219,6 +219,8 @@ global LyricStyle {
     // Karaoke lines are bold: the styled-text overlay has no weight setting
     // short of markdown bold, and the row under it has to match it exactly.
     out property <int> karaoke-weight: 700;
+    // The current line in compact mode, which has room for one line only.
+    out property <length> compact-size: 18px;
     // Words not sung yet; still clears 4.5:1 on the card.
     out property <color> unsung: #ffffff70;
     out property <length> previous-size: 15px;
@@ -251,14 +253,21 @@ component LyricRow inherits Text {
     in property <bool> karaoke;
     // Faded out while the user scrolls back through the song.
     in property <bool> hidden;
+    // Compact mode: only the current line, on one line, smaller.
+    in property <bool> compact;
+    // Left in artwork mode, beside the cover; centred otherwise.
+    in property <TextHorizontalAlignment> align: center;
     in property <length> current-y;
     in property <length> previous-y;
     in property <length> next-y;
 
-    horizontal-alignment: center;
-    wrap: word-wrap;
+    horizontal-alignment: align;
+    wrap: compact ? no-wrap : word-wrap;
+    // Only in compact mode: combined with word-wrap, elide cuts a wrapped
+    // line short and draws stray dots between its words.
+    overflow: compact ? elide : clip;
     width: 100%;
-    font-size: role == 0 ? LyricStyle.current-size : (role == 3 || role == 4 ? LyricStyle.previous-size : LyricStyle.next-size);
+    font-size: role == 0 ? (compact ? LyricStyle.compact-size : LyricStyle.current-size) : (role == 3 || role == 4 ? LyricStyle.previous-size : LyricStyle.next-size);
     font-weight: role == 0 ? (karaoke ? LyricStyle.karaoke-weight : LyricStyle.current-weight) : 400;
     // 62% and 50% white: both still clear 4.5:1 on the card.
     // In karaoke the current line is drawn by the overlay instead, sung and
@@ -266,7 +275,7 @@ component LyricRow inherits Text {
     // script (Devanagari shapes slightly differently in each).
     color: role == 0 ? (karaoke ? transparent : #ffffff) : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
     y: role == 0 ? current-y : (role == 1 ? next-y : (role == 2 ? next-y + LyricStyle.drift : (role == 3 ? previous-y : previous-y - LyricStyle.drift)));
-    opacity: hidden || role == 2 || role == 4 ? 0.0 : 1.0;
+    opacity: hidden || role == 2 || role == 4 || (compact && role != 0) ? 0.0 : 1.0;
 
     animate color, font-size, y, opacity {
         duration: instant ? 0ms : 280ms;
@@ -279,9 +288,10 @@ component LyricRow inherits Text {
 component OuterLine inherits Text {
     in property <bool> shown;
     in property <color> tint;
+    in property <TextHorizontalAlignment> align: center;
     width: 100%;
     font-size: 14px;
-    horizontal-alignment: center;
+    horizontal-alignment: align;
     overflow: elide;
     color: tint;
     opacity: shown ? 1.0 : 0.0;
@@ -345,7 +355,16 @@ export component MainWindow inherits Window {
     preferred-width: 440px;
     preferred-height: 280px;
     min-width: 320px;
-    min-height: 200px;
+    // Low enough for compact mode's one-line strip.
+    min-height: 60px;
+
+    // 0 = compact (the current line only), 1 = expanded (the full card),
+    // 2 = artwork (the cover beside the lyrics). Rust sizes the window to
+    // match; each mode remembers its own geometry.
+    in property <int> mode: 1;
+    property <bool> compact: mode == 0;
+    property <bool> artwork-mode: mode == 2;
+    property <TextHorizontalAlignment> lyric-align: artwork-mode ? left : center;
     title: "Lyra";
     always-on-top: true;
     no-frame: true;
@@ -491,26 +510,58 @@ export component MainWindow inherits Window {
                 easing: ease-out;
             }
 
-            VerticalLayout {
-                padding-left: 22px;
-                padding-right: 16px;
-                padding-top: 12px;
-                padding-bottom: 14px;
+            HorizontalLayout {
+            padding-left: artwork-mode ? 14px : 22px;
+            padding-right: 16px;
+            padding-top: compact ? 8px : 12px;
+            padding-bottom: compact ? 8px : 14px;
+            spacing: 18px;
 
+            // Artwork mode: the cover. A fixed size rather than one taken
+            // from the window's height, which would feed back into the
+            // layout that sets that height.
+            if artwork-mode: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 168px;
+                    height: 168px;
+                    border-radius: 12px;
+                    clip: true;
+                    background: Theme.accent-soft;
+                    if has-artwork: Image {
+                        width: 100%;
+                        height: 100%;
+                        source: artwork;
+                        image-fit: cover;
+                        accessible-role: none;
+                    }
+                    if !has-artwork: Text {
+                        text: "♪";
+                        color: Theme.accent;
+                        font-size: 40px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            VerticalLayout {
                 // Track info: one quiet line, so the lyrics get the space.
-                HorizontalLayout {
+                // Compact mode drops it; hovering there shows the row below.
+                if !compact: HorizontalLayout {
                     height: 30px;
                     spacing: 8px;
 
                     VerticalLayout {
                         alignment: center;
-                        if !has-artwork: Rectangle {
+                        // Artwork mode shows the cover large, so neither.
+                        if !has-artwork && !artwork-mode: Rectangle {
                             width: 6px;
                             height: 6px;
                             border-radius: 3px;
                             background: Theme.accent;
                         }
-                        if has-artwork: Rectangle {
+                        if has-artwork && !artwork-mode: Rectangle {
                             width: 22px;
                             height: 22px;
                             border-radius: 6px;
@@ -567,11 +618,59 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                // Compact mode on hover (and while paused): the title and
+                // transport in place of the lyric line, as the strip has no
+                // room for both.
+                if compact && controls-visible: HorizontalLayout {
+                    height: 40px;
+                    spacing: 8px;
+                    Text {
+                        text: status != "" ? status : track-title;
+                        color: status != "" ? Theme.accent : Theme.text-strong;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    TransportControls {
+                        button-size: 30px;
+                        primary-size: 36px;
+                        can-previous: root.can-previous;
+                        can-play-pause: root.can-play-pause;
+                        can-next: root.can-next;
+                        is-playing: root.is-playing;
+                        skip-previous => {
+                            root.skip-previous();
+                        }
+                        toggle-play-pause => {
+                            root.toggle-play-pause();
+                        }
+                        skip-next => {
+                            root.skip-next();
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            glyph: Glyph.close;
+                            glyph-size: 11px;
+                            label: "Hide overlay";
+                            clicked => {
+                                root.hide-overlay();
+                            }
+                        }
+                    }
+                }
+
                 lyrics := Rectangle {
                     clip: true;
                     // Sole stretchy row, so growing the window gives the
                     // lyrics extra height instead of padding the gaps.
-                    min-height: 72px;
+                    // Compact mode swaps it out for the row above on hover.
+                    min-height: compact ? (controls-visible ? 0px : 24px) : 72px;
+                    max-height: compact && controls-visible ? 0px : 100000px;
+                    opacity: compact && controls-visible ? 0.0 : 1.0;
                     vertical-stretch: 1;
 
                     // Invisible rulers, not visible rows: each holds the line
@@ -585,9 +684,9 @@ export component MainWindow inherits Window {
                     // `width: 100%` resolves against.
                     current-probe := Text {
                         text: current-text;
-                        font-size: LyricStyle.current-size;
+                        font-size: compact ? LyricStyle.compact-size : LyricStyle.current-size;
                         font-weight: karaoke ? LyricStyle.karaoke-weight : LyricStyle.current-weight;
-                        wrap: word-wrap;
+                        wrap: compact ? no-wrap : word-wrap;
                         width: 100%;
                         y: 0;
                         opacity: 0;
@@ -652,6 +751,8 @@ export component MainWindow inherits Window {
                         instant: line-0-instant;
                         karaoke: root.karaoke;
                         hidden: root.browsing;
+                        compact: root.compact;
+                        align: root.lyric-align;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
@@ -662,6 +763,8 @@ export component MainWindow inherits Window {
                         instant: line-1-instant;
                         karaoke: root.karaoke;
                         hidden: root.browsing;
+                        compact: root.compact;
+                        align: root.lyric-align;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
@@ -672,6 +775,8 @@ export component MainWindow inherits Window {
                         instant: line-2-instant;
                         karaoke: root.karaoke;
                         hidden: root.browsing;
+                        compact: root.compact;
+                        align: root.lyric-align;
                         current-y: lyrics.current-y;
                         previous-y: lyrics.previous-y;
                         next-y: lyrics.next-y;
@@ -685,38 +790,46 @@ export component MainWindow inherits Window {
                         x: 0;
                         width: parent.width;
                         y: line-0-role == 0 ? row-0.y : (line-1-role == 0 ? row-1.y : row-2.y);
+                        // Explicit: StyledText's own height is one line's, and
+                        // it squeezes a longer line into that (cut off, with
+                        // stray dots) instead of wrapping into more.
+                        height: line-0-role == 0 ? row-0.height : (line-1-role == 0 ? row-1.height : row-2.height);
                         text: karaoke-text;
                         default-font-size: line-0-role == 0 ? row-0.font-size : (line-1-role == 0 ? row-1.font-size : row-2.font-size);
                         // Not `transparent`: Slint skips drawing a text item
                         // whose own colour is fully transparent, spans and
                         // all. Every word sets its colour anyway.
                         default-color: #ffffff01;
-                        horizontal-alignment: center;
+                        horizontal-alignment: root.lyric-align;
                     }
 
                     // 5- and 7-line layouts: further lines hang off previous
                     // and next.
                     previous-2 := OuterLine {
                         text: previous-2-text;
-                        shown: extra-lines >= 1 && !browsing;
+                        shown: extra-lines >= 1 && !browsing && !compact;
+                        align: root.lyric-align;
                         tint: #ffffff5c;
                         y: lyrics.previous-y - LyricStyle.gap - self.height;
                     }
                     OuterLine {
                         text: previous-3-text;
-                        shown: extra-lines >= 2 && !browsing;
+                        shown: extra-lines >= 2 && !browsing && !compact;
+                        align: root.lyric-align;
                         tint: #ffffff38;
                         y: previous-2.y - LyricStyle.gap - self.height;
                     }
                     next-2 := OuterLine {
                         text: next-2-text;
-                        shown: extra-lines >= 1 && !browsing;
+                        shown: extra-lines >= 1 && !browsing && !compact;
+                        align: root.lyric-align;
                         tint: #ffffff66;
                         y: lyrics.next-y + next-probe.height + LyricStyle.gap;
                     }
                     OuterLine {
                         text: next-3-text;
-                        shown: extra-lines >= 2 && !browsing;
+                        shown: extra-lines >= 2 && !browsing && !compact;
+                        align: root.lyric-align;
                         tint: #ffffff3d;
                         y: next-2.y + next-2.height + LyricStyle.gap;
                     }
@@ -775,9 +888,9 @@ export component MainWindow inherits Window {
                 // Grows open on hover. Clipped and faded rather than removed,
                 // so the lyrics above ease up instead of jumping.
                 Rectangle {
-                    height: controls-visible ? 44px : 0px;
+                    height: controls-visible && !compact ? 44px : 0px;
                     clip: true;
-                    opacity: controls-visible ? 1.0 : 0.0;
+                    opacity: controls-visible && !compact ? 1.0 : 0.0;
                     animate height, opacity {
                         duration: 160ms;
                         easing: ease-out;
@@ -818,6 +931,7 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+            }
             }
         }
     }

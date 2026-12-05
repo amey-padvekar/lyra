@@ -18,6 +18,7 @@ pub enum HotkeyAction {
     ToggleMiniPlayer,
     Media(MediaCommand),
     LyricsTiming(OffsetChange),
+    CycleMode,
 }
 
 /// Must be constructed on the same thread that runs the UI event loop, and
@@ -70,6 +71,7 @@ impl HotkeyManager {
             ),
             (&settings.lyrics_earlier, HotkeyAction::LyricsTiming(OffsetChange::Earlier)),
             (&settings.lyrics_later, HotkeyAction::LyricsTiming(OffsetChange::Later)),
+            (&settings.cycle_mode, HotkeyAction::CycleMode),
         ];
         for (accelerator, action) in optional {
             let accelerator = accelerator.trim();

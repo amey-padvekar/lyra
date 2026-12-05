@@ -26,7 +26,7 @@ use crate::overlay::{
     mini_player_is_visible, set_mini_player_visible,
 };
 use crate::playback::{PlaybackController, TrackId};
-use crate::settings::{Settings, SettingsStore};
+use crate::settings::{OverlayMode, Settings, SettingsStore, WindowGeometry};
 
 /// Room one outer lyric line takes on the card (14 px text plus the gap).
 const EXTRA_LINE_HEIGHT: f32 = 28.0;
@@ -73,13 +73,23 @@ pub fn run() {
     // source preference and lyrics timing. Both go through read-modify-write, so neither
     // clobbers the other's fields.
     let source_store = SettingsStore::new().ok();
-    let overlay = match OverlayWindow::new(settings.window, store) {
+    let mut mode = settings.appearance.mode;
+    // A mode used for the first time opens where the expanded card was.
+    let restored = (*mode.geometry(&mut settings.clone())).or_else(|| {
+        settings.window.map(|card| {
+            let (width, height) = mode.default_size();
+            WindowGeometry { width, height, ..card }
+        })
+    });
+    let overlay = match OverlayWindow::new(mode, restored, store) {
         Ok(overlay) => overlay,
         Err(e) => {
             crate::log!("could not create overlay window: {e}");
             return;
         }
     };
+    // Shared with the frame loop, which switches its mode.
+    let overlay = Rc::new(overlay);
     let weak = overlay.as_weak();
 
     // Starts hidden; lives on this stack frame, which outlasts the event loop.
@@ -189,6 +199,7 @@ pub fn run() {
     system.show_sources(&sources, selected_source.as_deref());
 
     let timer = slint::Timer::default();
+    let mode_overlay = overlay.clone();
     timer.start(slint::TimerMode::Repeated, FRAME_INTERVAL, move || {
         let Some(ui) = weak.upgrade() else {
             return;
@@ -340,6 +351,25 @@ pub fn run() {
             }
         }
 
+        // Mode: picked in the tray, or the next one from the hotkey.
+        let picked_mode = requests.mode.or(requests.cycle_mode.then(|| mode.next()));
+        if let Some(new_mode) = picked_mode {
+            system.show_mode(new_mode);
+        }
+        if let Some(new_mode) = picked_mode
+            && new_mode != mode
+        {
+            crate::log!("overlay: {} mode", new_mode.label());
+            mode = new_mode;
+            let saved = source_store.as_ref().and_then(|store| *mode.geometry(&mut store.load()));
+            mode_overlay.set_mode(mode, saved);
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.appearance.mode = mode)
+            {
+                crate::log!("could not save the overlay mode: {e}");
+            }
+        }
+
         if let Some(mode) = requests.colours {
             system.show_colours(mode);
         }
@@ -383,8 +413,12 @@ pub fn run() {
             crate::log!("lyrics: {} lines on screen", lines.count());
             // Each extra pair of lines needs about one more line height on
             // each side, so the card grows (or shrinks) to keep them in view.
+            // Compact mode shows one line whatever the setting, so it keeps
+            // its size.
             let rows = (lines.extra_per_side() - lines_on_screen.extra_per_side()) as f32;
-            grow_overlay_height(&weak, rows * 2.0 * EXTRA_LINE_HEIGHT);
+            if mode != OverlayMode::Compact {
+                grow_overlay_height(&weak, rows * 2.0 * EXTRA_LINE_HEIGHT);
+            }
             lines_on_screen = lines;
             presenter.set_extra_lines(lines.extra_per_side());
             system.show_lines_on_screen(lines);

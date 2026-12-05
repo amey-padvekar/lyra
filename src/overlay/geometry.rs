@@ -47,7 +47,7 @@ pub fn watch<C: ComponentHandle + 'static>(
     restored: Option<WindowGeometry>,
     store: Option<SettingsStore>,
     slot: GeometrySlot,
-) -> slint::Timer {
+) -> GeometryWatch {
     let tracker = Rc::new(RefCell::new(GeometryTracker {
         last_seen: None,
         stable_samples: 0,
@@ -56,12 +56,35 @@ pub fn watch<C: ComponentHandle + 'static>(
         slot,
     }));
     let timer = slint::Timer::default();
+    let sampled = tracker.clone();
     timer.start(slint::TimerMode::Repeated, GEOMETRY_POLL, move || {
         if let Some(component) = component.upgrade() {
-            tracker.borrow_mut().sample(component.window());
+            sampled.borrow_mut().sample(component.window());
         }
     });
-    timer
+    GeometryWatch {
+        _timer: timer,
+        tracker,
+    }
+}
+
+/// A running `watch`. Keep it alive: a dropped `Timer` stops firing.
+pub struct GeometryWatch {
+    _timer: slint::Timer,
+    tracker: Rc<RefCell<GeometryTracker>>,
+}
+
+impl GeometryWatch {
+    /// Saves into `slot` from now on, e.g. when the card switches mode.
+    /// `saved` is what that slot holds, so an unchanged window isn't
+    /// written back.
+    pub fn retarget(&self, slot: GeometrySlot, saved: Option<WindowGeometry>) {
+        let mut tracker = self.tracker.borrow_mut();
+        tracker.slot = slot;
+        tracker.saved = saved;
+        tracker.last_seen = None;
+        tracker.stable_samples = 0;
+    }
 }
 
 struct GeometryTracker {
