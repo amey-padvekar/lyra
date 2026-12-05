@@ -38,6 +38,7 @@ pub enum SettingChange {
     Karaoke(KaraokeMode),
     Sources(ProviderOrder),
     Snap(bool),
+    ClickThrough(bool),
     RunOnStartup(bool),
 }
 
@@ -139,6 +140,7 @@ impl SettingsWindowHandle {
         w.set_karaoke(index_of(&KaraokeMode::ALL, view.karaoke));
         w.set_sources(index_of(&ProviderOrder::ALL, view.sources));
         w.set_snap(look.snap_to_edges);
+        w.set_click_through(look.click_through);
         w.set_has_startup(view.run_on_startup.is_some());
         w.set_startup(view.run_on_startup.unwrap_or(false));
         let rows: Vec<HotkeyRow> = hotkey_rows(view.hotkeys)
@@ -184,6 +186,7 @@ fn hotkey_rows(hotkeys: &HotkeySettings) -> Vec<(&'static str, &str)> {
         ("Lyrics earlier", hotkeys.lyrics_earlier.as_str()),
         ("Lyrics later", hotkeys.lyrics_later.as_str()),
         ("Cycle modes", hotkeys.cycle_mode.as_str()),
+        ("Click-through on / off", hotkeys.toggle_click_through.as_str()),
     ]
 }
 
@@ -218,6 +221,7 @@ fn decode(key: &str, value: i32) -> Option<SettingChange> {
         "karaoke" => SettingChange::Karaoke(pick(&KaraokeMode::ALL, value)?),
         "sources" => SettingChange::Sources(pick(&ProviderOrder::ALL, value)?),
         "snap" => SettingChange::Snap(value != 0),
+        "clickthrough" => SettingChange::ClickThrough(value != 0),
         "startup" => SettingChange::RunOnStartup(value != 0),
         _ => return None,
     })

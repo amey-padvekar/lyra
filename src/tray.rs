@@ -25,6 +25,7 @@ const COLOURS_PREFIX: &str = "lyra.colours:";
 const MODE_PREFIX: &str = "lyra.mode:";
 const SNAP_ID: &str = "lyra.snap";
 const SETTINGS_ID: &str = "lyra.settings";
+const CLICK_THROUGH_ID: &str = "lyra.click-through";
 const LYRICS_EARLIER_ID: &str = "lyra.lyrics-earlier";
 const LYRICS_LATER_ID: &str = "lyra.lyrics-later";
 const LYRICS_RESET_ID: &str = "lyra.lyrics-reset";
@@ -55,6 +56,7 @@ pub enum TrayCommand {
     Mode(OverlayMode),
     ToggleSnapping,
     OpenSettings,
+    ToggleClickThrough,
     Quit,
     /// `None` = follow the platform's current session.
     SelectSource(Option<String>),
@@ -78,6 +80,7 @@ pub struct Tray {
     /// One check item per `OverlayMode::ALL` entry.
     mode_items: Vec<CheckMenuItem>,
     snap_item: CheckMenuItem,
+    click_through_item: CheckMenuItem,
     /// "Run on startup", present only where the platform supports it.
     startup_item: Option<CheckMenuItem>,
 }
@@ -97,7 +100,10 @@ impl Tray {
             colours,
             mode,
             snap_to_edges,
+            click_through,
         } = choices;
+        let click_through_item =
+            CheckMenuItem::with_id(CLICK_THROUGH_ID, "Click-through (lock the card)", true, click_through, None);
         // Disabled until a platform reports more than nothing to choose from.
         let sources_menu = Submenu::new("Source", false);
         let startup_item = run_on_startup
@@ -177,6 +183,7 @@ impl Tray {
             &MenuItem::with_id(SHOW_HIDE_ID, "Show / hide lyrics", true, None),
             &MenuItem::with_id(MINI_PLAYER_ID, "Mini player", true, None),
             &mode_menu,
+            &click_through_item,
             &sources_menu,
             &lyrics_menu,
             &colours_menu,
@@ -204,8 +211,14 @@ impl Tray {
             colour_items,
             mode_items,
             snap_item,
+            click_through_item,
             startup_item,
         })
+    }
+
+    /// Sets the "Click-through" check.
+    pub fn set_click_through(&self, on: bool) {
+        self.click_through_item.set_checked(on);
     }
 
     /// Sets the "Snap to edges" check.
@@ -330,6 +343,7 @@ fn command_for(id: &str) -> Option<TrayCommand> {
         LYRICS_SEARCH_ID => Some(TrayCommand::SearchLyrics),
         SNAP_ID => Some(TrayCommand::ToggleSnapping),
         SETTINGS_ID => Some(TrayCommand::OpenSettings),
+        CLICK_THROUGH_ID => Some(TrayCommand::ToggleClickThrough),
         LYRICS_EARLIER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Earlier)),
         LYRICS_LATER_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Later)),
         LYRICS_RESET_ID => Some(TrayCommand::LyricsTiming(OffsetChange::Reset)),
@@ -414,6 +428,7 @@ mod tests {
         assert_eq!(command_for("lyra.mode:2"), Some(TrayCommand::Mode(OverlayMode::Artwork)));
         assert_eq!(command_for(SNAP_ID), Some(TrayCommand::ToggleSnapping));
         assert_eq!(command_for(SETTINGS_ID), Some(TrayCommand::OpenSettings));
+        assert_eq!(command_for(CLICK_THROUGH_ID), Some(TrayCommand::ToggleClickThrough));
         assert_eq!(
             command_for(LYRICS_RESET_ID),
             Some(TrayCommand::LyricsTiming(OffsetChange::Reset))

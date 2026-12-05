@@ -19,6 +19,7 @@ pub enum HotkeyAction {
     Media(MediaCommand),
     LyricsTiming(OffsetChange),
     CycleMode,
+    ToggleClickThrough,
 }
 
 /// Must be constructed on the same thread that runs the UI event loop, and
@@ -79,6 +80,7 @@ impl HotkeyManager {
             (&settings.lyrics_earlier, HotkeyAction::LyricsTiming(OffsetChange::Earlier)),
             (&settings.lyrics_later, HotkeyAction::LyricsTiming(OffsetChange::Later)),
             (&settings.cycle_mode, HotkeyAction::CycleMode),
+            (&settings.toggle_click_through, HotkeyAction::ToggleClickThrough),
         ];
         for (accelerator, action) in optional {
             let accelerator = accelerator.trim();

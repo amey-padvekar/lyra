@@ -90,6 +90,7 @@ pub struct MenuChoices {
     pub colours: ColourMode,
     pub mode: OverlayMode,
     pub snap_to_edges: bool,
+    pub click_through: bool,
 }
 
 impl Settings {
@@ -101,6 +102,7 @@ impl Settings {
             colours: self.appearance.colours,
             mode: self.appearance.mode,
             snap_to_edges: self.appearance.snap_to_edges,
+            click_through: self.appearance.click_through,
         }
     }
 }
@@ -115,6 +117,8 @@ pub struct AppearanceSettings {
     /// Whether a window dropped near a screen edge snaps to it.
     #[serde(default = "yes")]
     pub snap_to_edges: bool,
+    /// The card lets clicks through to the window behind it.
+    pub click_through: bool,
     /// Progress bar, playing dot and buttons.
     pub highlight: Highlight,
     pub lyrics_size: LyricsSize,
@@ -211,6 +215,7 @@ impl Default for AppearanceSettings {
             colours: ColourMode::default(),
             mode: OverlayMode::default(),
             snap_to_edges: true,
+            click_through: false,
             highlight: Highlight::default(),
             lyrics_size: LyricsSize::default(),
             alignment: LyricAlign::default(),
@@ -378,6 +383,8 @@ pub struct HotkeySettings {
     /// Compact → expanded → artwork. Opt-in: the obvious Ctrl+Shift+M is
     /// already Chrome's profile switcher on Windows and Slack's.
     pub cycle_mode: String,
+    /// Lock / unlock the card (click-through). Opt-in; the tray always can.
+    pub toggle_click_through: String,
 }
 
 impl HotkeySettings {
@@ -394,6 +401,7 @@ impl HotkeySettings {
             7 => &mut self.lyrics_earlier,
             8 => &mut self.lyrics_later,
             9 => &mut self.cycle_mode,
+            10 => &mut self.toggle_click_through,
             _ => return None,
         })
     }
@@ -412,6 +420,7 @@ impl Default for HotkeySettings {
             lyrics_earlier: String::new(),
             lyrics_later: String::new(),
             cycle_mode: String::new(),
+            toggle_click_through: String::new(),
         }
     }
 }

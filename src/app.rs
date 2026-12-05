@@ -33,6 +33,14 @@ use crate::settings::{
     WindowGeometry,
 };
 
+/// How to undo click-through, for the card's hint.
+fn unlock_hint(hotkeys: &HotkeySettings) -> String {
+    match hotkeys.toggle_click_through.trim() {
+        "" => "unlock from the tray".to_string(),
+        keys => format!("{keys} or the tray to unlock"),
+    }
+}
+
 /// Room one outer lyric line takes on the card (14 px text plus the gap).
 const EXTRA_LINE_HEIGHT: f32 = 28.0;
 
@@ -231,6 +239,10 @@ pub fn run() {
     let mode_overlay = overlay.clone();
     // One switch per window; both follow the same setting.
     let mut snapping = settings.appearance.snap_to_edges;
+    let mut click_through = settings.appearance.click_through;
+    // Applied on the first frame: before the event loop runs there is no
+    // native window to set it on.
+    let mut click_through_applied = false;
     let snap_switches: Vec<Rc<Cell<bool>>> = std::iter::once(overlay.snapping())
         .chain(mini.as_ref().map(MiniPlayerWindow::snapping))
         .collect();
@@ -255,6 +267,7 @@ pub fn run() {
                 SettingChange::Karaoke(k) => requests.karaoke = Some(k),
                 SettingChange::Sources(o) => requests.lyrics_order = Some(o),
                 SettingChange::Snap(on) => requests.toggle_snapping |= on != snapping,
+                SettingChange::ClickThrough(on) => requests.toggle_click_through |= on != click_through,
                 SettingChange::Hotkey(row, keys) => {
                     let Some(slot) = hotkey_settings.slot(row) else {
                         continue;
@@ -468,6 +481,23 @@ pub fn run() {
                 Ok(None) => crate::log!("lyrics: {} holds no lyrics, ignored", path.display()),
                 Err(e) => crate::log!("lyrics: could not load {}: {e}", path.display()),
             }
+        }
+
+        if requests.toggle_click_through {
+            click_through = !click_through;
+            look.click_through = click_through;
+            click_through_applied = false;
+            crate::log!("overlay: click-through {click_through}");
+            system.show_click_through(click_through);
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.appearance.click_through = click_through)
+            {
+                crate::log!("could not save the click-through setting: {e}");
+            }
+        }
+        if !click_through_applied {
+            mode_overlay.set_click_through(click_through, &unlock_hint(&hotkey_settings));
+            click_through_applied = true;
         }
 
         if requests.toggle_snapping {

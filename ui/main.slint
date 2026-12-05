@@ -473,7 +473,30 @@ export component MainWindow inherits Window {
 
     // Transport shows on hover, and stays while paused so resuming never
     // means hunting for the controls.
-    property <bool> controls-visible: drag-area.has-hover || (!root.is-playing && root.track-title != "");
+    property <bool> controls-visible: !root.locked && (drag-area.has-hover || (!root.is-playing && root.track-title != ""));
+    // Click-through: the window ignores the mouse (set from Rust), so the
+    // card fades a little, and says for a moment how to unlock it.
+    in property <bool> locked;
+    in property <string> unlock-hint: "unlock from the tray";
+    property <bool> lock-hint-shown;
+    lock-hint-timer := Timer {
+        interval: 3s;
+        running: false;
+        triggered => {
+            root.lock-hint-shown = false;
+            self.stop();
+        }
+    }
+    changed locked => {
+        root.lock-hint-shown = root.locked;
+        if (root.locked) {
+            if (lock-hint-timer.running) {
+                lock-hint-timer.restart();
+            } else {
+                lock-hint-timer.start();
+            }
+        }
+    }
     // Scrolling back through the whole song instead of following it.
     property <bool> browsing;
     // Height of one line in the scroll-back list.
@@ -530,6 +553,10 @@ export component MainWindow inherits Window {
             width: 100%;
             height: 100%;
             border-radius: 20px;
+            opacity: locked ? 0.8 : 1.0;
+            animate opacity {
+                duration: 200ms;
+            }
             border-width: 1px;
             border-color: controls-visible ? Theme.border-active : Theme.border;
             background: controls-visible ? Theme.card-active : Theme.card;
@@ -1125,6 +1152,30 @@ export component MainWindow inherits Window {
                         root.seek(clamp(self.mouse-x / self.width, 0.0, 1.0));
                     }
                 }
+            }
+        }
+
+        // Shown for a few seconds after locking.
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: hint-text.preferred-width + 28px;
+            height: 30px;
+            border-radius: 15px;
+            background: #111216f2;
+            border-width: 1px;
+            border-color: #ffffff24;
+            opacity: lock-hint-shown ? 1.0 : 0.0;
+            animate opacity {
+                duration: 200ms;
+            }
+            hint-text := Text {
+                text: "Click-through on · " + unlock-hint;
+                color: #dcdde2;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-alignment: center;
             }
         }
     }
@@ -1886,6 +1937,7 @@ export component SettingsWindow inherits Window {
     in-out property <int> karaoke;
     in-out property <int> sources;
     in-out property <bool> snap: true;
+    in-out property <bool> click-through;
     in property <bool> has-startup;
     in-out property <bool> startup;
     in property <[HotkeyRow]> hotkeys;
@@ -2156,6 +2208,15 @@ export component SettingsWindow inherits Window {
                     toggled(on) => {
                         root.snap = on;
                         root.changed("snap", on ? 1 : 0);
+                    }
+                }
+                SettingSwitch {
+                    label: "Click-through";
+                    hint: "Clicks pass through the card to the window behind it. Unlock from the tray, or with its hotkey.";
+                    on: click-through;
+                    toggled(on) => {
+                        root.click-through = on;
+                        root.changed("clickthrough", on ? 1 : 0);
                     }
                 }
                 if has-startup: SettingSwitch {

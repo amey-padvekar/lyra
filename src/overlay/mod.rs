@@ -122,6 +122,25 @@ impl OverlayWindow {
         })
     }
 
+    /// Click-through: the window stops taking the mouse (it all goes to the
+    /// window behind), and the card shows it's locked. `unlock_hint` says
+    /// how to undo it.
+    pub fn set_click_through(&self, on: bool, unlock_hint: &str) {
+        use slint::winit_030::WinitWindowAccessor;
+        let applied = self
+            .window
+            .window()
+            .with_winit_window(|winit| winit.set_cursor_hittest(!on))
+            .map(|result| result.map_err(|e| e.to_string()));
+        match applied {
+            Some(Ok(())) => {}
+            Some(Err(e)) => crate::log!("click-through not available here: {e}"),
+            None => crate::log!("click-through: the window isn't ready yet"),
+        }
+        self.window.set_unlock_hint(unlock_hint.into());
+        self.window.set_locked(on);
+    }
+
     /// The switch for snapping to screen edges, to flip from the frame loop.
     pub fn snapping(&self) -> Rc<Cell<bool>> {
         self.snapping.clone()

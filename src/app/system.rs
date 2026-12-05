@@ -42,6 +42,8 @@ pub struct SystemRequests {
     pub cycle_mode: bool,
     /// "Snap to edges" was clicked in the tray.
     pub toggle_snapping: bool,
+    /// Click-through was toggled from the tray or its hotkey.
+    pub toggle_click_through: bool,
     /// "Settings…" was picked from the tray.
     pub open_settings: bool,
     /// A line count picked from the tray.
@@ -112,6 +114,7 @@ impl SystemEvents {
                 HotkeyAction::Media(command) => requests.media_commands.push(command),
                 HotkeyAction::LyricsTiming(change) => requests.lyrics_timing.push(change),
                 HotkeyAction::CycleMode => requests.cycle_mode = true,
+                HotkeyAction::ToggleClickThrough => requests.toggle_click_through = true,
             }
         }
         requests
@@ -140,6 +143,16 @@ impl SystemEvents {
             && let Some(tray) = &self.tray
         {
             toggle_run_on_startup(tray);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = on;
+    }
+
+    /// Sets the tray's "Click-through" check.
+    pub fn show_click_through(&self, on: bool) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_click_through(on);
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
         let _ = on;
@@ -287,6 +300,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             TrayCommand::Colours(mode) => requests.colours = Some(mode),
             TrayCommand::Mode(mode) => requests.mode = Some(mode),
             TrayCommand::ToggleSnapping => requests.toggle_snapping = true,
+            TrayCommand::ToggleClickThrough => requests.toggle_click_through = true,
             TrayCommand::OpenSettings => requests.open_settings = true,
             TrayCommand::LinesOnScreen(lines) => requests.lines_on_screen = Some(lines),
         }
