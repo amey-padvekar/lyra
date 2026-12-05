@@ -52,7 +52,8 @@ pub struct SystemRequests {
 /// app's lifetime: both the tray icon and the hotkey manager are backed by
 /// hidden windows pumped by that loop, and dropping them unregisters them.
 pub struct SystemEvents {
-    hotkeys: Option<HotkeyManager>,
+    /// Replaced when the bindings change, hence the `RefCell`.
+    hotkeys: std::cell::RefCell<Option<HotkeyManager>>,
     tray: Option<TrayHandle>,
 }
 
@@ -69,15 +70,40 @@ impl SystemEvents {
             }
         };
         Self {
-            hotkeys,
+            hotkeys: std::cell::RefCell::new(hotkeys),
             tray: create_tray(choices),
         }
+    }
+
+    /// Registers `settings` in place of the current bindings. Returns the
+    /// bindings that couldn't be registered (taken by another app, say).
+    pub fn rebind_hotkeys(&self, settings: &HotkeySettings) -> Vec<String> {
+        // The old manager goes first, so its registrations are released
+        // before the new ones claim the same keys.
+        self.hotkeys.borrow_mut().take();
+        match HotkeyManager::new(settings) {
+            Ok(manager) => {
+                let failed = manager.failed().to_vec();
+                *self.hotkeys.borrow_mut() = Some(manager);
+                failed
+            }
+            Err(e) => {
+                crate::log!("could not re-register global hotkeys: {e}");
+                vec![settings.toggle_overlay.clone()]
+            }
+        }
+    }
+
+    /// Bindings that are set but not registered.
+    pub fn failed_hotkeys(&self) -> Vec<String> {
+        self.hotkeys.borrow().as_ref().map(|m| m.failed().to_vec()).unwrap_or_default()
     }
 
     /// Non-blocking.
     pub fn poll(&self) -> SystemRequests {
         let mut requests = tray_requests(self.tray.as_ref());
-        for action in self.hotkeys.iter().flat_map(HotkeyManager::poll) {
+        let actions = self.hotkeys.borrow().as_ref().map(HotkeyManager::poll).unwrap_or_default();
+        for action in actions {
             match action {
                 HotkeyAction::ToggleOverlay => requests.toggle_overlay = true,
                 HotkeyAction::ToggleMiniPlayer => {

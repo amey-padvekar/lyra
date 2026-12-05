@@ -380,6 +380,25 @@ pub struct HotkeySettings {
     pub cycle_mode: String,
 }
 
+impl HotkeySettings {
+    /// The bindings in the order the settings window lists them.
+    pub fn slot(&mut self, index: usize) -> Option<&mut String> {
+        Some(match index {
+            0 => &mut self.toggle_overlay,
+            1 => &mut self.toggle_mini_player,
+            2 => &mut self.play_pause,
+            3 => &mut self.next,
+            4 => &mut self.previous,
+            5 => &mut self.volume_up,
+            6 => &mut self.volume_down,
+            7 => &mut self.lyrics_earlier,
+            8 => &mut self.lyrics_later,
+            9 => &mut self.cycle_mode,
+            _ => return None,
+        })
+    }
+}
+
 impl Default for HotkeySettings {
     fn default() -> Self {
         Self {

@@ -1859,6 +1859,8 @@ component SettingGroup inherits VerticalLayout {
 export struct HotkeyRow {
     label: string,
     keys: string,
+    // Set but not registered: taken by another app, say.
+    problem: bool,
 }
 
 // Every setting in one place, applied as soon as it changes (no Save).
@@ -1887,6 +1889,10 @@ export component SettingsWindow inherits Window {
     in property <bool> has-startup;
     in-out property <bool> startup;
     in property <[HotkeyRow]> hotkeys;
+    // Which hotkey row is waiting for keys (-1 = none), and a line about the
+    // last attempt ("That key can't be a shortcut…").
+    in-out property <int> recording: -1;
+    in-out property <string> hotkey-message;
 
     // The preview's text: the song playing, or a sample.
     in property <string> preview-title: "Coastline";
@@ -1898,9 +1904,42 @@ export component SettingsWindow inherits Window {
     // `key` names the setting ("colours", "highlight", ...), `value` is the
     // new index (or 0/1 for switches).
     callback changed(string, int);
+    // A key press while a hotkey row records: row, Slint key text, and the
+    // control / alt / shift / meta modifiers.
+    callback key-recorded(int, string, bool, bool, bool, bool);
+    // Backspace or Delete while recording: unbind that row.
+    callback hotkey-cleared(int);
 
     property <int> section: 0;
     property <[string]> sections: ["Appearance", "Lyrics", "Behaviour", "Hotkeys"];
+
+    // Takes the keys while a hotkey row is recording.
+    key-catcher := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if (root.recording < 0) {
+                return reject;
+            }
+            if (event.text == Key.Escape) {
+                root.recording = -1;
+                root.hotkey-message = "";
+                return accept;
+            }
+            if (event.text == Key.Backspace || event.text == Key.Delete) {
+                root.hotkey-cleared(root.recording);
+                root.recording = -1;
+                return accept;
+            }
+            // A modifier on its own: wait for the key it goes with.
+            if (event.text == Key.Shift || event.text == Key.ShiftR || event.text == Key.Control || event.text == Key.ControlR || event.text == Key.Alt || event.text == Key.AltGr || event.text == Key.Meta || event.text == Key.MetaR) {
+                return accept;
+            }
+            root.key-recorded(root.recording, event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
+            root.recording = -1;
+            accept
+        }
+    }
     property <TextHorizontalAlignment> preview-align: alignment == 0 ? left : (alignment == 2 ? right : center);
     property <length> preview-current-size: lyrics-size == 0 ? 17px : (lyrics-size == 2 ? 23px : 20px);
     property <length> preview-side-size: lyrics-size == 0 ? 11px : (lyrics-size == 2 ? 14px : 12px);
@@ -2140,7 +2179,7 @@ export component SettingsWindow inherits Window {
                 padding: 24px;
                 spacing: 0px;
                 alignment: start;
-                for row in hotkeys: HorizontalLayout {
+                for row[i] in hotkeys: HorizontalLayout {
                     height: 44px;
                     Text {
                         text: row.label;
@@ -2148,27 +2187,50 @@ export component SettingsWindow inherits Window {
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                     }
+                    if row.problem: Text {
+                        text: "Not available ";
+                        color: #ff8f70;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
                             height: 30px;
-                            width: keys-text.preferred-width + 20px;
+                            width: max(90px, keys-text.preferred-width + 20px);
                             border-radius: 8px;
-                            background: #ffffff14;
+                            background: i == recording ? Theme.accent.with-alpha(0.25) : (keys-touch.has-hover ? #ffffff24 : #ffffff14);
+                            border-width: i == recording ? 1px : 0px;
+                            border-color: Theme.accent;
+                            accessible-role: button;
+                            accessible-label: "Change the shortcut for " + row.label + ", now " + (row.keys == "" ? "not set" : row.keys);
+                            accessible-action-default => {
+                                root.recording = i;
+                                root.hotkey-message = "";
+                                key-catcher.focus();
+                            }
                             keys-text := Text {
-                                text: row.keys == "" ? "Not set" : row.keys;
-                                color: row.keys == "" ? Theme.text-muted : #ffffff;
+                                text: i == recording ? "Press keys…" : (row.keys == "" ? "Not set" : row.keys);
+                                color: i == recording ? #ffffff : (row.keys == "" ? Theme.text-muted : (row.problem ? #ff8f70 : #ffffff));
                                 font-size: 12px;
                                 font-weight: 600;
                                 vertical-alignment: center;
                                 horizontal-alignment: center;
                             }
+                            keys-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.recording = i;
+                                    root.hotkey-message = "";
+                                    key-catcher.focus();
+                                }
+                            }
                         }
                     }
                 }
                 Text {
-                    text: "Shortcuts are set in settings.json for now.";
-                    color: Theme.text-muted;
+                    text: hotkey-message != "" ? hotkey-message : "Click a shortcut, then press the new keys. Esc cancels; Backspace removes it.";
+                    color: hotkey-message != "" ? #ff8f70 : Theme.text-muted;
                     font-size: 12px;
                     wrap: word-wrap;
                 }

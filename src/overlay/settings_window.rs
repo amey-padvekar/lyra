@@ -11,10 +11,11 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{HotkeyRow, SettingsWindow, screen, theme};
 use crate::artwork::Artwork;
+use crate::hotkey::{KeyPress, accelerator};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::playback::PlaybackState;
 use crate::settings::{
-    AppearanceSettings, CARD_OPACITIES, ColourMode, Highlight, HotkeySettings, KaraokeMode, LinesOnScreen, LyricAlign,
+    AppearanceSettings, CARD_OPACITIES, ColourMode, DEFAULT_TOGGLE_HOTKEY, Highlight, HotkeySettings, KaraokeMode, LinesOnScreen, LyricAlign,
     LyricsSize, OverlayMode,
 };
 
@@ -22,8 +23,11 @@ use crate::settings::{
 const WINDOW_TITLE: &str = "Lyra settings";
 
 /// One change made in the window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingChange {
+    /// A hotkey row (as `HotkeySettings::slot` numbers them) and its new
+    /// accelerator; empty unbinds it.
+    Hotkey(usize, String),
     Colours(ColourMode),
     Highlight(Highlight),
     LyricsSize(LyricsSize),
@@ -46,6 +50,8 @@ pub struct SettingsView<'a> {
     /// `None` where the platform has no run-on-startup setting.
     pub run_on_startup: Option<bool>,
     pub hotkeys: &'a HotkeySettings,
+    /// Bindings that are set but couldn't be registered.
+    pub failed_hotkeys: &'a [String],
 }
 
 pub struct SettingsWindowHandle {
@@ -60,13 +66,49 @@ impl SettingsWindowHandle {
         Ok(Self { window })
     }
 
-    /// Every change the user makes, already decoded.
+    /// Every change the user makes, already decoded. A recorded key press
+    /// that can't be a shortcut is explained in the window instead.
     pub fn on_change(&self, handler: impl Fn(SettingChange) + 'static) {
+        let handler = std::rc::Rc::new(handler);
+        let on_pick = handler.clone();
         self.window.on_changed(move |key, value| {
             if let Some(change) = decode(&key, value) {
-                handler(change);
+                on_pick(change);
             }
         });
+        let weak = self.window.as_weak();
+        let on_key = handler.clone();
+        self.window.on_key_recorded(move |row, text, control, alt, shift, meta| {
+            let press = KeyPress {
+                text: text.to_string(),
+                control,
+                alt,
+                shift,
+                meta,
+            };
+            match (usize::try_from(row), accelerator(&press)) {
+                (Ok(row), Ok(keys)) => on_key(SettingChange::Hotkey(row, keys)),
+                (_, Err(why)) => {
+                    if let Some(window) = weak.upgrade() {
+                        window.set_hotkey_message(why.into());
+                    }
+                }
+                _ => {}
+            }
+        });
+        self.window.on_hotkey_cleared(move |row| {
+            // The show/hide shortcut is the way back to a hidden card, so
+            // "removing" it puts back the default instead.
+            let keys = if row == 0 { DEFAULT_TOGGLE_HOTKEY.to_string() } else { String::new() };
+            if let Ok(row) = usize::try_from(row) {
+                handler(SettingChange::Hotkey(row, keys));
+            }
+        });
+    }
+
+    /// A line under the hotkeys, e.g. that a shortcut is taken.
+    pub fn hotkey_message(&self, message: &str) {
+        self.window.set_hotkey_message(message.into());
     }
 
     pub fn is_visible(&self) -> bool {
@@ -104,6 +146,7 @@ impl SettingsWindowHandle {
             .map(|(label, keys)| HotkeyRow {
                 label: label.into(),
                 keys: keys.trim().into(),
+                problem: !keys.trim().is_empty() && view.failed_hotkeys.iter().any(|f| f.trim() == keys.trim()),
             })
             .collect();
         w.set_hotkeys(ModelRc::new(VecModel::from(rows)));

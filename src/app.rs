@@ -29,7 +29,8 @@ use crate::overlay::{
 use crate::playback::{PlaybackController, TrackId};
 use crate::lyrics::fetcher::ProviderOrder;
 use crate::settings::{
-    AppearanceSettings, KaraokeMode, LinesOnScreen, OverlayMode, Settings, SettingsStore, WindowGeometry,
+    AppearanceSettings, HotkeySettings, KaraokeMode, LinesOnScreen, OverlayMode, Settings, SettingsStore,
+    WindowGeometry,
 };
 
 /// Room one outer lyric line takes on the card (14 px text plus the gap).
@@ -161,9 +162,10 @@ pub fn run() {
             let _ = setting_tx.send(change);
         });
     }
-    let hotkey_settings = settings.hotkeys.clone();
+    let mut hotkey_settings = settings.hotkeys.clone();
     // What the settings window last showed, so it's only rewritten on change.
-    let mut settings_shown: Option<(AppearanceSettings, LinesOnScreen, KaraokeMode, ProviderOrder, Option<bool>)> = None;
+    type SettingsShown = (AppearanceSettings, LinesOnScreen, KaraokeMode, ProviderOrder, Option<bool>, HotkeySettings, Vec<String>);
+    let mut settings_shown: Option<SettingsShown> = None;
 
     let search = LyricsSearchWindow::new()
         .inspect_err(|e| crate::log!("could not create the lyrics search window, continuing without it: {e}"))
@@ -207,6 +209,8 @@ pub fn run() {
     // Colours, highlight, sizes and the like, as the presenters apply them.
     let mut look = settings.appearance.clone();
     let system = system::SystemEvents::new(&settings.hotkeys, settings.menu_choices());
+    // Bindings that are set but couldn't be registered, for the settings window.
+    let mut failed_hotkeys = system.failed_hotkeys();
     let mut playback = PlaybackController::new();
     playback.set_karaoke(karaoke);
     playback.set_saved_offsets(settings.lyrics.offsets.clone());
@@ -251,6 +255,28 @@ pub fn run() {
                 SettingChange::Karaoke(k) => requests.karaoke = Some(k),
                 SettingChange::Sources(o) => requests.lyrics_order = Some(o),
                 SettingChange::Snap(on) => requests.toggle_snapping |= on != snapping,
+                SettingChange::Hotkey(row, keys) => {
+                    let Some(slot) = hotkey_settings.slot(row) else {
+                        continue;
+                    };
+                    *slot = keys.clone();
+                    crate::log!("hotkeys: row {row} set to {keys:?}");
+                    failed_hotkeys = system.rebind_hotkeys(&hotkey_settings);
+                    if let Some(window) = &settings_window {
+                        let taken = !keys.is_empty() && failed_hotkeys.contains(&keys);
+                        window.hotkey_message(&if taken {
+                            format!("{keys} couldn't be registered: another app probably uses it. Try another combination.")
+                        } else {
+                            String::new()
+                        });
+                    }
+                    let saved = hotkey_settings.clone();
+                    if let Some(store) = &source_store
+                        && let Err(e) = store.update(|s| s.hotkeys = saved)
+                    {
+                        crate::log!("could not save hotkeys: {e}");
+                    }
+                }
                 SettingChange::RunOnStartup(on) => system.set_run_on_startup(on),
                 SettingChange::Highlight(h) => {
                     look.highlight = h;
@@ -296,6 +322,7 @@ pub fn run() {
                 sources: provider_order,
                 run_on_startup: system.run_on_startup(),
                 hotkeys: &hotkey_settings,
+                failed_hotkeys: &failed_hotkeys,
             });
         }
         if requests.quit {
@@ -578,7 +605,15 @@ pub fn run() {
             && window.is_visible()
         {
             let startup = system.run_on_startup();
-            let shown = (look.clone(), lines_on_screen, karaoke, provider_order, startup);
+            let shown = (
+                look.clone(),
+                lines_on_screen,
+                karaoke,
+                provider_order,
+                startup,
+                hotkey_settings.clone(),
+                failed_hotkeys.clone(),
+            );
             if settings_shown.as_ref() != Some(&shown) {
                 window.sync(&SettingsView {
                     look: &look,
@@ -587,6 +622,7 @@ pub fn run() {
                     sources: provider_order,
                     run_on_startup: startup,
                     hotkeys: &hotkey_settings,
+                    failed_hotkeys: &failed_hotkeys,
                 });
                 settings_shown = Some(shown);
             }
