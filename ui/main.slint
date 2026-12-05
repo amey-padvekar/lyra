@@ -213,8 +213,10 @@ component TransportControls inherits HorizontalLayout {
 // Type scale and spacing for the three-line lyric stack. Shared between
 // `LyricRow` and the sizing probes in `MainWindow`, so a probe always measures
 // at exactly the size its row settles at.
-global LyricStyle {
-    out property <length> current-size: 24px;
+// Exported and partly `in-out`: the presenter sets the sizes from the
+// "Lyrics size" setting.
+export global LyricStyle {
+    in-out property <length> current-size: 24px;
     out property <int> current-weight: 650;
     // Karaoke lines are bold: the styled-text overlay has no weight setting
     // short of markdown bold, and the row under it has to match it exactly.
@@ -223,8 +225,8 @@ global LyricStyle {
     out property <length> compact-size: 18px;
     // Words not sung yet; still clears 4.5:1 on the card.
     out property <color> unsung: #ffffff70;
-    out property <length> previous-size: 15px;
-    out property <length> next-size: 16px;
+    in-out property <length> previous-size: 15px;
+    in-out property <length> next-size: 16px;
     // Space between neighbouring lines.
     out property <length> gap: 10px;
     // How far a row travels while fading in below or out above.
@@ -364,7 +366,9 @@ export component MainWindow inherits Window {
     in property <int> mode: 1;
     property <bool> compact: mode == 0;
     property <bool> artwork-mode: mode == 2;
-    property <TextHorizontalAlignment> lyric-align: artwork-mode ? left : center;
+    // The "Alignment" setting: 0 = left, 1 = centre, 2 = right.
+    in property <int> user-align: 1;
+    property <TextHorizontalAlignment> lyric-align: artwork-mode || user-align == 0 ? left : (user-align == 2 ? right : center);
     // Briefly true after a mode change: the layouts fade out while Rust
     // morphs the window, then the new one fades in.
     property <bool> switching;

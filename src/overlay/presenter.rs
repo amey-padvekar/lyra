@@ -5,11 +5,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{MainWindow, theme};
+use super::{LyricStyle, MainWindow, theme};
 use crate::playback::PlaybackState;
-use crate::settings::ColourMode;
+use crate::settings::{AppearanceSettings, LyricAlign};
 
 /// `LyricRow` role values, kept in sync with the `role` contract documented
 /// on `LyricRow` in `main.slint`.
@@ -33,9 +33,9 @@ pub struct OverlayPresenter {
     notice: &'static str,
     /// Whether the scroll-back list holds the song (not while a notice shows).
     shown_listable: bool,
-    colours: ColourMode,
-    /// Set when `colours` changes, so the theme is rewritten on the next frame.
-    colours_changed: bool,
+    look: AppearanceSettings,
+    /// Set when `look` changes, so the theme is rewritten on the next frame.
+    look_changed: bool,
     /// What the card currently shows; starts equal to the Slint defaults so
     /// only real changes get written.
     shown: PlaybackState,
@@ -60,8 +60,8 @@ impl OverlayPresenter {
             weak,
             notice: "",
             shown_listable: true,
-            colours: ColourMode::default(),
-            colours_changed: false,
+            look: AppearanceSettings::default(),
+            look_changed: false,
             shown: PlaybackState::default(),
             last_line: None,
             last_next_line: None,
@@ -80,10 +80,11 @@ impl OverlayPresenter {
         }
     }
 
-    /// Album colours or Lyra's own; applied on the next frame.
-    pub fn set_colours(&mut self, colours: ColourMode) {
-        self.colours = colours;
-        self.colours_changed = true;
+    /// Colours, highlight, opacity, lyric size and alignment; applied on
+    /// the next frame.
+    pub fn set_look(&mut self, look: &AppearanceSettings) {
+        self.look = look.clone();
+        self.look_changed = true;
     }
 
     pub fn render(&mut self, state: &PlaybackState) {
@@ -91,12 +92,24 @@ impl OverlayPresenter {
             return;
         };
 
-        if self.colours_changed || self.shown.artwork != state.artwork {
+        if self.look_changed || self.shown.artwork != state.artwork {
             let artwork = state.artwork.as_deref();
             ui.set_has_artwork(artwork.is_some());
             ui.set_artwork(theme::image_of(artwork));
-            theme::apply(&ui, theme::palette_for(artwork, self.colours));
-            self.colours_changed = false;
+            theme::apply(&ui, theme::palette_for(artwork, &self.look), self.look.card_opacity);
+        }
+        if self.look_changed {
+            let (current, previous, next) = self.look.lyrics_size.sizes();
+            let style = ui.global::<LyricStyle>();
+            style.set_current_size(current);
+            style.set_previous_size(previous);
+            style.set_next_size(next);
+            ui.set_user_align(match self.look.alignment {
+                LyricAlign::Left => 0,
+                LyricAlign::Centre => 1,
+                LyricAlign::Right => 2,
+            });
+            self.look_changed = false;
         }
 
         if self.shown.title != state.title {

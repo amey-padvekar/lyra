@@ -185,7 +185,8 @@ pub fn run() {
     let mut provider_order = settings.lyrics.provider_order;
     let mut lines_on_screen = settings.lyrics.lines_on_screen;
     let mut karaoke = settings.lyrics.karaoke;
-    let mut colours = settings.appearance.colours;
+    // Colours, highlight, sizes and the like, as the presenters apply them.
+    let mut look = settings.appearance.clone();
     let system = system::SystemEvents::new(&settings.hotkeys, settings.menu_choices());
     let mut playback = PlaybackController::new();
     playback.set_karaoke(karaoke);
@@ -197,9 +198,9 @@ pub fn run() {
     let dialog_open = Rc::new(Cell::new(false));
     let mut presenter = OverlayPresenter::new(weak.clone());
     presenter.set_extra_lines(lines_on_screen.extra_per_side());
-    presenter.set_colours(colours);
+    presenter.set_look(&look);
     let mut mini_presenter = MiniPlayerPresenter::new(mini_weak.clone());
-    mini_presenter.set_colours(colours);
+    mini_presenter.set_look(&look);
     let mut sources: Vec<MediaSource> = Vec::new();
     system.show_sources(&sources, selected_source.as_deref());
 
@@ -404,12 +405,12 @@ pub fn run() {
             system.show_colours(mode);
         }
         if let Some(mode) = requests.colours
-            && mode != colours
+            && mode != look.colours
         {
-            colours = mode;
+            look.colours = mode;
             crate::log!("appearance: {}", mode.label());
-            presenter.set_colours(mode);
-            mini_presenter.set_colours(mode);
+            presenter.set_look(&look);
+            mini_presenter.set_look(&look);
             if let Some(store) = &source_store
                 && let Err(e) = store.update(|s| s.appearance.colours = mode)
             {

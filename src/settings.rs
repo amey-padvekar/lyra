@@ -115,7 +115,91 @@ pub struct AppearanceSettings {
     /// Whether a window dropped near a screen edge snaps to it.
     #[serde(default = "yes")]
     pub snap_to_edges: bool,
+    /// Progress bar, playing dot and buttons.
+    pub highlight: Highlight,
+    pub lyrics_size: LyricsSize,
+    /// Of the lyrics in compact and expanded modes; artwork mode is always
+    /// left-aligned beside the cover.
+    pub alignment: LyricAlign,
+    /// The card's opacity in percent, 50–100.
+    pub card_opacity: u8,
 }
+
+/// The highlight colour: the cover's, or a fixed one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Highlight {
+    /// The cover's bright colour in album-colours mode; ice blue otherwise.
+    #[default]
+    Album,
+    IceBlue,
+    Amber,
+    Mint,
+    Coral,
+}
+
+impl Highlight {
+    pub const ALL: [Highlight; 5] = [Highlight::Album, Highlight::IceBlue, Highlight::Amber, Highlight::Mint, Highlight::Coral];
+
+    /// The fixed colour, or `None` to follow the cover.
+    pub fn rgb(self) -> Option<[u8; 3]> {
+        match self {
+            Highlight::Album => None,
+            Highlight::IceBlue => Some([0x8a, 0xb4, 0xff]),
+            Highlight::Amber => Some([0xf2, 0xb0, 0x5e]),
+            Highlight::Mint => Some([0x6f, 0xd3, 0xb8]),
+            Highlight::Coral => Some([0xff, 0x8f, 0x70]),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Highlight::Album => "From the album",
+            Highlight::IceBlue => "Ice blue",
+            Highlight::Amber => "Amber",
+            Highlight::Mint => "Mint",
+            Highlight::Coral => "Coral",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricsSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl LyricsSize {
+    pub const ALL: [LyricsSize; 3] = [LyricsSize::Small, LyricsSize::Medium, LyricsSize::Large];
+
+    /// Current, previous and next line sizes in logical px.
+    pub fn sizes(self) -> (f32, f32, f32) {
+        match self {
+            LyricsSize::Small => (20.0, 13.0, 14.0),
+            LyricsSize::Medium => (24.0, 15.0, 16.0),
+            LyricsSize::Large => (28.0, 17.0, 19.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricAlign {
+    Left,
+    #[default]
+    Centre,
+    Right,
+}
+
+impl LyricAlign {
+    pub const ALL: [LyricAlign; 3] = [LyricAlign::Left, LyricAlign::Centre, LyricAlign::Right];
+}
+
+/// Card opacities offered in the settings window.
+pub const CARD_OPACITIES: [u8; 4] = [70, 85, 95, 100];
 
 fn yes() -> bool {
     true
@@ -127,6 +211,10 @@ impl Default for AppearanceSettings {
             colours: ColourMode::default(),
             mode: OverlayMode::default(),
             snap_to_edges: true,
+            highlight: Highlight::default(),
+            lyrics_size: LyricsSize::default(),
+            alignment: LyricAlign::default(),
+            card_opacity: 95,
         }
     }
 }
