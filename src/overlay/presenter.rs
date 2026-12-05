@@ -312,7 +312,8 @@ fn first_lines(state: &PlaybackState, index: usize) -> SharedString {
 fn karaoke_markup(words: &[String], sung: usize) -> String {
     let mut markup = String::from("**");
     for (i, word) in words.iter().enumerate() {
-        let color = if i < sung { "#ffffff" } else { "#ffffff00" };
+        // Unsung matches `LyricStyle.unsung` in main.slint.
+        let color = if i < sung { "#ffffff" } else { "#ffffff70" };
         markup.push_str(&format!("<font color=\"{color}\">{}</font>", escape_markdown(word)));
     }
     markup.push_str("**");

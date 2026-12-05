@@ -26,7 +26,7 @@ use crate::overlay::{
     mini_player_is_visible, set_mini_player_visible,
 };
 use crate::playback::{PlaybackController, TrackId};
-use crate::settings::{Settings, SettingsStore};
+use crate::settings::{KaraokeMode, Settings, SettingsStore};
 
 /// Room one outer lyric line takes on the card (14 px text plus the gap).
 const EXTRA_LINE_HEIGHT: f32 = 28.0;
@@ -168,8 +168,15 @@ pub fn run() {
 
     let mut provider_order = settings.lyrics.provider_order;
     let mut lines_on_screen = settings.lyrics.lines_on_screen;
-    let system = system::SystemEvents::new(&settings.hotkeys, provider_order, lines_on_screen);
+    let mut karaoke = settings.lyrics.karaoke;
+    let system = system::SystemEvents::new(
+        &settings.hotkeys,
+        provider_order,
+        lines_on_screen,
+        karaoke == KaraokeMode::AllSongs,
+    );
     let mut playback = PlaybackController::new();
+    playback.set_estimate_words(karaoke == KaraokeMode::AllSongs);
     playback.set_saved_offsets(settings.lyrics.offsets.clone());
     let mut shown_offset = 0;
     let user_lyrics = UserLyrics::new()
@@ -316,6 +323,22 @@ pub fn run() {
                 }
                 Ok(None) => crate::log!("lyrics: {} holds no lyrics, ignored", path.display()),
                 Err(e) => crate::log!("lyrics: could not load {}: {e}", path.display()),
+            }
+        }
+
+        if requests.toggle_karaoke {
+            karaoke = match karaoke {
+                KaraokeMode::AllSongs => KaraokeMode::WordTimedOnly,
+                KaraokeMode::WordTimedOnly => KaraokeMode::AllSongs,
+            };
+            let all_songs = karaoke == KaraokeMode::AllSongs;
+            crate::log!("lyrics: karaoke on every song: {all_songs}");
+            playback.set_estimate_words(all_songs);
+            system.show_karaoke_all_songs(all_songs);
+            if let Some(store) = &source_store
+                && let Err(e) = store.update(|s| s.lyrics.karaoke = karaoke)
+            {
+                crate::log!("could not save the karaoke setting: {e}");
             }
         }
 

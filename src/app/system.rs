@@ -32,6 +32,8 @@ pub struct SystemRequests {
     pub load_lyrics_file: bool,
     /// "Search lyrics…" was picked from the tray.
     pub search_lyrics: bool,
+    /// "Karaoke on every song" was clicked in the tray.
+    pub toggle_karaoke: bool,
     /// A line count picked from the tray.
     pub lines_on_screen: Option<LinesOnScreen>,
 }
@@ -45,7 +47,12 @@ pub struct SystemEvents {
 }
 
 impl SystemEvents {
-    pub fn new(hotkey_settings: &HotkeySettings, order: ProviderOrder, lines: LinesOnScreen) -> Self {
+    pub fn new(
+        hotkey_settings: &HotkeySettings,
+        order: ProviderOrder,
+        lines: LinesOnScreen,
+        karaoke_all_songs: bool,
+    ) -> Self {
         let hotkeys = match HotkeyManager::new(hotkey_settings) {
             Ok(hotkeys) => Some(hotkeys),
             Err(e) => {
@@ -55,7 +62,7 @@ impl SystemEvents {
         };
         Self {
             hotkeys,
-            tray: create_tray(order, lines),
+            tray: create_tray(order, lines, karaoke_all_songs),
         }
     }
 
@@ -73,6 +80,16 @@ impl SystemEvents {
             }
         }
         requests
+    }
+
+    /// Sets the tray's "Karaoke on every song" check.
+    pub fn show_karaoke_all_songs(&self, checked: bool) {
+        #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.set_karaoke_all_songs(checked);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        let _ = checked;
     }
 
     /// Moves the tray's "Lines on screen" check to `lines`.
@@ -112,10 +129,10 @@ impl SystemEvents {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-fn create_tray(order: ProviderOrder, lines: LinesOnScreen) -> Option<TrayHandle> {
+fn create_tray(order: ProviderOrder, lines: LinesOnScreen, karaoke_all_songs: bool) -> Option<TrayHandle> {
     // This is the only way to quit, so failing to create it is worth shouting
     // about.
-    match Tray::new(run_on_startup(), order, lines) {
+    match Tray::new(run_on_startup(), order, lines, karaoke_all_songs) {
         Ok(tray) => Some(tray),
         Err(e) => {
             crate::log!("could not create tray icon — no way to quit from the UI: {e}");
@@ -125,7 +142,7 @@ fn create_tray(order: ProviderOrder, lines: LinesOnScreen) -> Option<TrayHandle>
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-fn create_tray(_order: ProviderOrder, _lines: LinesOnScreen) -> Option<TrayHandle> {
+fn create_tray(_order: ProviderOrder, _lines: LinesOnScreen, _karaoke_all_songs: bool) -> Option<TrayHandle> {
     None
 }
 
@@ -183,6 +200,7 @@ fn tray_requests(tray: Option<&TrayHandle>) -> SystemRequests {
             TrayCommand::LyricsOrder(order) => requests.lyrics_order = Some(order),
             TrayCommand::LoadLyricsFile => requests.load_lyrics_file = true,
             TrayCommand::SearchLyrics => requests.search_lyrics = true,
+            TrayCommand::ToggleKaraokeAllSongs => requests.toggle_karaoke = true,
             TrayCommand::LinesOnScreen(lines) => requests.lines_on_screen = Some(lines),
         }
     }

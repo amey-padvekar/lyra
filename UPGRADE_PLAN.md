@@ -183,8 +183,12 @@ Designs: `design/redesign/P2-Overlay.dc.html` and `P2-Search.dc.html`.
 What was built:
 - **Karaoke:** `LyricLine.words` from enhanced LRC; `SyncEngine` counts sung
   words; the card paints sung words over the dimmed current line with a
-  `StyledText` overlay. Its default colour must not be fully transparent:
-  Slint then skips drawing the item, spans included.
+  `StyledText` that draws the whole current line (the row under it is hidden,
+  since two text items don't line up exactly in Devanagari). Its default
+  colour must not be fully transparent: Slint then skips drawing the item,
+  spans included. Lyrics without word timings get estimated ones
+  (`lyrics/words.rs`), on by default; tray "Karaoke on every song" turns
+  that off (`settings.lyrics.karaoke`).
 - **Timing offset:** tray (Lyrics > Earlier / Later / Reset) and optional
   hotkeys `lyrics_earlier` / `lyrics_later`; a short notice shows the change.
 - **Providers:** ordered `LyricsProvider` list (LRCLIB first, lyrics.ovh

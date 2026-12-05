@@ -2,6 +2,7 @@ pub mod cache;
 pub mod fetcher;
 pub mod parser;
 pub mod user;
+pub mod words;
 
 use serde::{Deserialize, Serialize};
 

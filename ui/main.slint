@@ -258,7 +258,10 @@ component LyricRow inherits Text {
     font-size: role == 0 ? LyricStyle.current-size : (role == 3 || role == 4 ? LyricStyle.previous-size : LyricStyle.next-size);
     font-weight: role == 0 ? (karaoke ? LyricStyle.karaoke-weight : LyricStyle.current-weight) : 400;
     // 62% and 50% white: both still clear 4.5:1 on the card.
-    color: role == 0 ? (karaoke ? LyricStyle.unsung : #ffffff) : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
+    // In karaoke the current line is drawn by the overlay instead, sung and
+    // unsung words alike: two text items don't line up exactly in every
+    // script (Devanagari shapes slightly differently in each).
+    color: role == 0 ? (karaoke ? transparent : #ffffff) : (role == 1 || role == 2 ? #ffffff9e : #ffffff80);
     y: role == 0 ? current-y : (role == 1 ? next-y : (role == 2 ? next-y + LyricStyle.drift : (role == 3 ? previous-y : previous-y - LyricStyle.drift)));
     opacity: hidden || role == 2 || role == 4 ? 0.0 : 1.0;
 
@@ -390,7 +393,7 @@ export component MainWindow inherits Window {
     // Offer ways to supply lyrics under the notice.
     in property <bool> lyrics-actions;
     // Karaoke: the current line has word timings, and `karaoke-text` holds it
-    // with the sung words white and the rest transparent.
+    // with the sung words white and the rest dimmed.
     in property <bool> karaoke;
     in property <styled-text> karaoke-text;
     // A brief status ("Lyrics 0.5 s earlier") shown in place of the track info.
@@ -650,9 +653,10 @@ export component MainWindow inherits Window {
                         next-y: lyrics.next-y;
                     }
 
-                    // Karaoke overlay. Takes its position and size from
-                    // whichever row is current, so it rides along while that
-                    // row is still moving up and growing into place.
+                    // Karaoke: draws the current line in place of its row.
+                    // Takes its position and size from whichever row is
+                    // current, so it rides along while that row is still
+                    // moving up and growing into place.
                     if karaoke && !browsing: StyledText {
                         x: 0;
                         width: parent.width;

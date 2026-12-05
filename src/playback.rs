@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
+use crate::lyrics::words::estimate_word_timings;
 use crate::media::MediaCommand;
 use crate::sync::engine::SyncEngine;
 
@@ -112,6 +113,11 @@ pub struct PlaybackController {
     offsets: BTreeMap<String, i64>,
     /// When the playing song's offset last changed, for `notice`.
     offset_changed_at: Option<Instant>,
+    /// Fill in estimated word timings for lyrics that have none.
+    estimate_words: bool,
+    /// The playing song's lyrics as found, before any estimated word timings,
+    /// so switching the estimate off can restore them.
+    raw_lyrics: Vec<LyricLine>,
 }
 
 impl Default for PlaybackController {
@@ -128,7 +134,26 @@ impl PlaybackController {
             state: PlaybackState::default(),
             offsets: BTreeMap::new(),
             offset_changed_at: None,
+            estimate_words: false,
+            raw_lyrics: Vec::new(),
         }
+    }
+
+    /// Turns estimated word timings (karaoke on line-synced lyrics) on or
+    /// off, including for the song playing now.
+    pub fn set_estimate_words(&mut self, estimate: bool) {
+        if self.estimate_words != estimate {
+            self.estimate_words = estimate;
+            self.apply_lyrics();
+        }
+    }
+
+    fn apply_lyrics(&mut self) {
+        let mut lines = self.raw_lyrics.clone();
+        if self.estimate_words {
+            lines = estimate_word_timings(lines, self.engine.duration_ms());
+        }
+        self.engine.set_lyrics(lines);
     }
 
     /// The song playing now, as lyrics are looked up by.
@@ -191,6 +216,7 @@ impl PlaybackController {
                 track_id.2
             );
             self.engine.set_lyrics(Vec::new());
+            self.raw_lyrics.clear();
             self.set_all_lines(&[]);
             let saved = self.offsets.get(&offset_key(&np.title, &np.artist)).copied();
             self.apply_offset(saved.unwrap_or(0));
@@ -226,7 +252,8 @@ impl PlaybackController {
                 crate::log!("lyrics: applying {} lines to engine", lines.len());
                 self.state.lyrics_missing = lines.is_empty();
                 self.set_all_lines(&lines);
-                self.engine.set_lyrics(lines);
+                self.raw_lyrics = lines;
+                self.apply_lyrics();
                 true
             }
             _ => {
@@ -474,6 +501,20 @@ mod tests {
         assert_eq!(state.line_index, Some(1));
         let generation = state.lyrics_generation;
         assert_eq!(hub.state(now).lyrics_generation, generation);
+    }
+
+
+    #[test]
+    fn estimated_word_timings_switch_on_and_off() {
+        let now = Instant::now();
+        let mut hub = PlaybackController::new();
+        let id = hub.on_now_playing(np("A", "X", 180_000, 12_000, now)).unwrap();
+        hub.on_lyrics(&id, vec![LyricLine::new(10_000, "two words".into()), LyricLine::new(20_000, "next".into())]);
+        assert!(hub.state(now).words.is_empty());
+        hub.set_estimate_words(true);
+        assert_eq!(hub.state(now).words, ["two ", "words"]);
+        hub.set_estimate_words(false);
+        assert!(hub.state(now).words.is_empty());
     }
 
 }

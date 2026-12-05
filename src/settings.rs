@@ -46,6 +46,20 @@ pub struct LyricsSettings {
     pub provider_order: ProviderOrder,
     /// Lyric lines on the card: 3, 5 or 7.
     pub lines_on_screen: LinesOnScreen,
+    /// Whether karaoke uses estimated word timings when a song has none.
+    pub karaoke: KaraokeMode,
+}
+
+/// Which songs get word-by-word highlighting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KaraokeMode {
+    /// Every synced song: real word timings when the lyrics have them,
+    /// estimated ones otherwise.
+    #[default]
+    AllSongs,
+    /// Only lyrics that come with real word timings.
+    WordTimedOnly,
 }
 
 /// How many lyric lines the card shows.
