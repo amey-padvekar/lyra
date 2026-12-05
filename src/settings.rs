@@ -46,7 +46,7 @@ pub struct LyricsSettings {
     pub provider_order: ProviderOrder,
     /// Lyric lines on the card: 3, 5 or 7.
     pub lines_on_screen: LinesOnScreen,
-    /// Whether karaoke uses estimated word timings when a song has none.
+    /// Word-by-word highlighting: every song, only word-timed lyrics, or off.
     pub karaoke: KaraokeMode,
 }
 
@@ -60,6 +60,20 @@ pub enum KaraokeMode {
     AllSongs,
     /// Only lyrics that come with real word timings.
     WordTimedOnly,
+    /// No word highlighting: the current line is plain white.
+    Off,
+}
+
+impl KaraokeMode {
+    pub const ALL: [KaraokeMode; 3] = [KaraokeMode::AllSongs, KaraokeMode::WordTimedOnly, KaraokeMode::Off];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            KaraokeMode::AllSongs => "On for every song",
+            KaraokeMode::WordTimedOnly => "Only songs with word timings",
+            KaraokeMode::Off => "Off",
+        }
+    }
 }
 
 /// How many lyric lines the card shows.

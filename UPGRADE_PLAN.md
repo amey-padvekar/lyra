@@ -187,8 +187,8 @@ What was built:
   since two text items don't line up exactly in Devanagari). Its default
   colour must not be fully transparent: Slint then skips drawing the item,
   spans included. Lyrics without word timings get estimated ones
-  (`lyrics/words.rs`), on by default; tray "Karaoke on every song" turns
-  that off (`settings.lyrics.karaoke`).
+  (`lyrics/words.rs`), on by default. Tray Lyrics > Karaoke picks on for every
+  song, only songs with word timings, or off (`settings.lyrics.karaoke`).
 - **Timing offset:** tray (Lyrics > Earlier / Later / Reset) and optional
   hotkeys `lyrics_earlier` / `lyrics_later`; a short notice shows the change.
 - **Providers:** ordered `LyricsProvider` list (LRCLIB first, lyrics.ovh

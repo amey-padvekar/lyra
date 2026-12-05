@@ -26,7 +26,7 @@ use crate::overlay::{
     mini_player_is_visible, set_mini_player_visible,
 };
 use crate::playback::{PlaybackController, TrackId};
-use crate::settings::{KaraokeMode, Settings, SettingsStore};
+use crate::settings::{Settings, SettingsStore};
 
 /// Room one outer lyric line takes on the card (14 px text plus the gap).
 const EXTRA_LINE_HEIGHT: f32 = 28.0;
@@ -173,10 +173,10 @@ pub fn run() {
         &settings.hotkeys,
         provider_order,
         lines_on_screen,
-        karaoke == KaraokeMode::AllSongs,
+        karaoke,
     );
     let mut playback = PlaybackController::new();
-    playback.set_estimate_words(karaoke == KaraokeMode::AllSongs);
+    playback.set_karaoke(karaoke);
     playback.set_saved_offsets(settings.lyrics.offsets.clone());
     let mut shown_offset = 0;
     let user_lyrics = UserLyrics::new()
@@ -263,6 +263,9 @@ pub fn run() {
 
         let now = Instant::now();
 
+        if let Some(order) = requests.lyrics_order {
+            system.show_provider_order(order);
+        }
         if let Some(order) = requests.lyrics_order
             && order != provider_order
         {
@@ -326,15 +329,16 @@ pub fn run() {
             }
         }
 
-        if requests.toggle_karaoke {
-            karaoke = match karaoke {
-                KaraokeMode::AllSongs => KaraokeMode::WordTimedOnly,
-                KaraokeMode::WordTimedOnly => KaraokeMode::AllSongs,
-            };
-            let all_songs = karaoke == KaraokeMode::AllSongs;
-            crate::log!("lyrics: karaoke on every song: {all_songs}");
-            playback.set_estimate_words(all_songs);
-            system.show_karaoke_all_songs(all_songs);
+        // Re-check even when unchanged: clicking the checked item unchecks it.
+        if let Some(mode) = requests.karaoke {
+            system.show_karaoke(mode);
+        }
+        if let Some(mode) = requests.karaoke
+            && mode != karaoke
+        {
+            karaoke = mode;
+            crate::log!("lyrics: karaoke {}", mode.label());
+            playback.set_karaoke(mode);
             if let Some(store) = &source_store
                 && let Err(e) = store.update(|s| s.lyrics.karaoke = karaoke)
             {
@@ -342,6 +346,9 @@ pub fn run() {
             }
         }
 
+        if let Some(lines) = requests.lines_on_screen {
+            system.show_lines_on_screen(lines);
+        }
         if let Some(lines) = requests.lines_on_screen
             && lines != lines_on_screen
         {

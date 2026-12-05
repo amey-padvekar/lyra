@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use crate::domain::NowPlaying;
 use crate::lyrics::LyricLine;
 use crate::lyrics::words::estimate_word_timings;
+use crate::settings::KaraokeMode;
 use crate::media::MediaCommand;
 use crate::sync::engine::SyncEngine;
 
@@ -113,8 +114,8 @@ pub struct PlaybackController {
     offsets: BTreeMap<String, i64>,
     /// When the playing song's offset last changed, for `notice`.
     offset_changed_at: Option<Instant>,
-    /// Fill in estimated word timings for lyrics that have none.
-    estimate_words: bool,
+    /// Whether lines carry word timings: real, estimated, or none.
+    karaoke: KaraokeMode,
     /// The playing song's lyrics as found, before any estimated word timings,
     /// so switching the estimate off can restore them.
     raw_lyrics: Vec<LyricLine>,
@@ -134,24 +135,26 @@ impl PlaybackController {
             state: PlaybackState::default(),
             offsets: BTreeMap::new(),
             offset_changed_at: None,
-            estimate_words: false,
+            karaoke: KaraokeMode::WordTimedOnly,
             raw_lyrics: Vec::new(),
         }
     }
 
-    /// Turns estimated word timings (karaoke on line-synced lyrics) on or
-    /// off, including for the song playing now.
-    pub fn set_estimate_words(&mut self, estimate: bool) {
-        if self.estimate_words != estimate {
-            self.estimate_words = estimate;
+    /// Switches karaoke for every song, only word-timed lyrics, or off,
+    /// including for the song playing now.
+    pub fn set_karaoke(&mut self, mode: KaraokeMode) {
+        if self.karaoke != mode {
+            self.karaoke = mode;
             self.apply_lyrics();
         }
     }
 
     fn apply_lyrics(&mut self) {
         let mut lines = self.raw_lyrics.clone();
-        if self.estimate_words {
-            lines = estimate_word_timings(lines, self.engine.duration_ms());
+        match self.karaoke {
+            KaraokeMode::AllSongs => lines = estimate_word_timings(lines, self.engine.duration_ms()),
+            KaraokeMode::WordTimedOnly => {}
+            KaraokeMode::Off => lines.iter_mut().for_each(|line| line.words.clear()),
         }
         self.engine.set_lyrics(lines);
     }
@@ -318,6 +321,7 @@ impl PlaybackController {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lyrics::LyricWord;
 
     fn np(title: &str, artist: &str, duration_ms: u64, position_ms: u64, now: Instant) -> NowPlaying {
         NowPlaying {
@@ -505,16 +509,34 @@ mod tests {
 
 
     #[test]
-    fn estimated_word_timings_switch_on_and_off() {
+    fn karaoke_modes_switch_word_timings() {
         let now = Instant::now();
         let mut hub = PlaybackController::new();
         let id = hub.on_now_playing(np("A", "X", 180_000, 12_000, now)).unwrap();
         hub.on_lyrics(&id, vec![LyricLine::new(10_000, "two words".into()), LyricLine::new(20_000, "next".into())]);
         assert!(hub.state(now).words.is_empty());
-        hub.set_estimate_words(true);
+        hub.set_karaoke(KaraokeMode::AllSongs);
         assert_eq!(hub.state(now).words, ["two ", "words"]);
-        hub.set_estimate_words(false);
+        hub.set_karaoke(KaraokeMode::WordTimedOnly);
         assert!(hub.state(now).words.is_empty());
+    }
+
+    #[test]
+    fn karaoke_off_drops_real_word_timings_too() {
+        let now = Instant::now();
+        let mut hub = PlaybackController::new();
+        let id = hub.on_now_playing(np("A", "X", 180_000, 12_000, now)).unwrap();
+        let mut line = LyricLine::new(10_000, "two words".into());
+        line.words = vec![
+            LyricWord { time_ms: 10_000, text: "two ".into() },
+            LyricWord { time_ms: 11_000, text: "words".into() },
+        ];
+        hub.on_lyrics(&id, vec![line]);
+        assert_eq!(hub.state(now).words.len(), 2);
+        hub.set_karaoke(KaraokeMode::Off);
+        assert!(hub.state(now).words.is_empty());
+        hub.set_karaoke(KaraokeMode::WordTimedOnly);
+        assert_eq!(hub.state(now).words.len(), 2);
     }
 
 }
