@@ -206,11 +206,16 @@ fn configure_macos_window(order_front: bool) {
 /// Brings an ordinary (not always-on-top) window of ours to the front with
 /// keyboard focus. Lyra is an accessory app on macOS, so a newly shown window
 /// would otherwise open behind whatever app is active.
+///
+/// It also makes the window opaque, with a dark title bar. Slint creates
+/// every window transparent (the lyrics card needs that for its rounded
+/// corners), and on macOS a transparent window's title bar shows what's
+/// behind it and lets clicks fall through, so it can't be dragged.
 #[cfg(target_os = "macos")]
 pub fn focus_window(title: &str) {
     use objc2::MainThreadMarker;
     use objc2::rc::autoreleasepool;
-    use objc2_app_kit::NSApplication;
+    use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication, NSColor};
 
     autoreleasepool(|_| {
         let Some(mtm) = MainThreadMarker::new() else {
@@ -223,6 +228,15 @@ pub fn focus_window(title: &str) {
         for index in 0..windows.count() {
             let window = windows.objectAtIndex(index);
             if window.title().to_string() == title {
+                window.setOpaque(true);
+                // #111216, the windows' own background.
+                let background = NSColor::colorWithSRGBRed_green_blue_alpha(0.067, 0.071, 0.086, 1.0);
+                window.setBackgroundColor(Some(&background));
+                window.setTitlebarAppearsTransparent(false);
+                window.setMovable(true);
+                // SAFETY: a constant AppKit name, read on the main thread.
+                let dark = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua });
+                window.setAppearance(dark.as_deref());
                 // `activate…` alone isn't enough for an accessory app on
                 // recent macOS: order the window up regardless, then make it
                 // key so typing goes to it.

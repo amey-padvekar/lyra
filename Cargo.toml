@@ -38,7 +38,9 @@ tray-icon = "0.24"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSRunningApplication", "NSWindow"] }
+# NSColor / NSAppearance: the settings and search windows are made opaque
+# with a dark title bar (see `screen::focus_window`).
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSAppearance", "NSColor", "NSRunningApplication", "NSWindow"] }
 tray-icon = { version = "0.24", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
